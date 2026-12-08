@@ -1835,6 +1835,7 @@
       <button class="nav-btn nav-sub-item" data-sup="bank_soal" onclick="openSupDirect('bank_soal')"><span class="nav-ico">🗃️</span>Bank Soal</button>
       <button class="nav-btn nav-sub-item" data-sup="remedial" onclick="openSupDirect('remedial')"><span class="nav-ico">🔄</span>Remedial &amp; Pengayaan</button>
       <button class="nav-btn nav-sub-item" data-sup="rapor_serah" onclick="openSupDirect('rapor_serah')"><span class="nav-ico">📑</span>Penyerahan Rapor</button>
+      <button class="nav-btn nav-sub-item" onclick="openPsasParentPortalModal()"><span class="nav-ico">🎛️</span>Kontrol Portal Ortu</button>
 
       <div class="nav-section-lbl">Kesiswaan, BK &amp; Kelas</div>
       <button class="nav-btn nav-sub-item" data-sup="buku_kasus" onclick="openSupDirect('buku_kasus')"><span class="nav-ico">⚠️</span>Buku Kasus Siswa</button>
@@ -6938,7 +6939,7 @@ function viewPsasPortal(cls) {
         </div>
         <div class="psas-hero-actions">
           <button class="psas-hero-btn primary" onclick="ui.psasView='rekap'; render()">📊 Rekap Semua Mapel</button>
-          <button class="psas-hero-btn" onclick="openPsasParentPortalModal()">🔒 Kunci Portal Ortu</button>
+          <button class="psas-hero-btn" onclick="openPsasParentPortalModal()">🎛️ Atur Tampilan Portal Ortu</button>
           <button class="psas-hero-btn" onclick="openParentLoginCards()">🪪 Kartu Login Ortu</button>
           <button class="psas-hero-btn" onclick="document.getElementById('psasImportInput').click()">📂 Impor JSON</button>
         </div>
@@ -7006,8 +7007,51 @@ function openPsasSubject(subId, initialTab = 'upload_ljs') {
 
 const PARENT_PORTAL_BASE_URL = 'https://razfymuh-bit.github.io/portal-orang-tua';
 const PARENT_LOCKS_API_URL = `${PARENT_PORTAL_BASE_URL}/locks.json`;
+const PARENT_LOCKS_GH_API_URL = 'https://api.github.com/repos/razfymuh-bit/portal-orang-tua/contents/locks.json';
 const PARENT_LOCKS_GH_EDIT_URL = 'https://github.com/razfymuh-bit/portal-orang-tua/edit/main/locks.json';
-const PARENT_LOCKS_API_KEY = 'razfy-lb01-psas-2026';
+const PARENT_GH_TOKEN_KEY = 'razfy_gh_ortu_locks_token';
+let PARENT_MODAL_CLASS_ID = '';
+
+function ensureParentPortalSettings() {
+  ensurePsasFields(state);
+  if (!state.psasParentSettings || typeof state.psasParentSettings !== 'object') {
+    state.psasParentSettings = {
+      portalClosed: false,
+      closedMessage: 'Portal Orang Tua sedang ditutup sementara oleh Wali Kelas untuk proses verifikasi nilai. Silakan cek kembali beberapa saat lagi.',
+      showSoal: true,
+      showAnalisis: true,
+      showKeys: true
+    };
+  }
+  const cfg = state.psasParentSettings;
+  if (typeof cfg.portalClosed !== 'boolean') cfg.portalClosed = false;
+  if (typeof cfg.closedMessage !== 'string') cfg.closedMessage = 'Portal Orang Tua sedang ditutup sementara oleh Wali Kelas untuk proses verifikasi nilai. Silakan cek kembali beberapa saat lagi.';
+  if (typeof cfg.showSoal !== 'boolean') cfg.showSoal = true;
+  if (typeof cfg.showAnalisis !== 'boolean') cfg.showAnalisis = true;
+  if (typeof cfg.showKeys !== 'boolean') cfg.showKeys = true;
+  return cfg;
+}
+
+function getParentGhToken() {
+  try { return (localStorage.getItem(PARENT_GH_TOKEN_KEY) || '').trim(); } catch (e) { return ''; }
+}
+
+function saveParentGhToken() {
+  const inp = document.getElementById('ghTokenInput');
+  const val = inp ? inp.value.trim() : '';
+  if (!val || val.length < 15) return showToast('⚠️ Masukkan GitHub Token yang valid terlebih dahulu.');
+  try { localStorage.setItem(PARENT_GH_TOKEN_KEY, val); } catch (e) {}
+  showToast('🟢 Token GitHub disimpan di browser ini — menyinkronkan pengaturan sekarang...');
+  openPsasParentPortalModal(PARENT_MODAL_CLASS_ID);
+  syncPsasParentLocksToServer('🟢 Terhubung ke GitHub');
+}
+
+function clearParentGhToken() {
+  if (!confirm('Lepas token GitHub dari browser ini?')) return;
+  try { localStorage.removeItem(PARENT_GH_TOKEN_KEY); } catch (e) {}
+  showToast('Token GitHub dilepas dari browser ini.');
+  openPsasParentPortalModal(PARENT_MODAL_CLASS_ID);
+}
 
 function isPsasSubjectLocked(subId, clsId) {
   ensurePsasFields(state);
@@ -7016,8 +7060,57 @@ function isPsasSubjectLocked(subId, clsId) {
 }
 
 async function syncPsasParentLocksToServer(successMsg) {
-  showToast((successMsg || 'Status kunci disimpan') + ' • Salin Link Pintar atau update locks.json di GitHub.');
-  return true;
+  const token = getParentGhToken();
+  const payload = getPsasParentLockPayload();
+  if (!token) {
+    showToast((successMsg || 'Pengaturan disimpan') + ' • Hubungkan Token GitHub (1x) agar otomatis aktif, atau klik Terapkan ke GitHub.');
+    return false;
+  }
+  try {
+    // 1. Fetch latest SHA of locks.json
+    const getResp = await fetch(PARENT_LOCKS_GH_API_URL + '?t=' + Date.now(), {
+      cache: 'no-store',
+      headers: {
+        'Accept': 'application/vnd.github+json',
+        'Authorization': 'Bearer ' + token
+      }
+    });
+    let sha = undefined;
+    if (getResp.ok) {
+      const meta = await getResp.json();
+      sha = meta.sha;
+    } else if (getResp.status === 401 || getResp.status === 403) {
+      showToast('⚠️ Token GitHub ditolak (HTTP ' + getResp.status + '). Periksa izin Contents: Read & Write pada repo portal-orang-tua.');
+      return false;
+    }
+
+    const jsonText = JSON.stringify(payload, null, 2) + '\n';
+    const b64 = btoa(unescape(encodeURIComponent(jsonText)));
+    const putBody = {
+      message: 'Update tampilan Portal Orang Tua dari Portal Guru',
+      content: b64,
+      branch: 'main'
+    };
+    if (sha) putBody.sha = sha;
+
+    const putResp = await fetch(PARENT_LOCKS_GH_API_URL, {
+      method: 'PUT',
+      headers: {
+        'Accept': 'application/vnd.github+json',
+        'Authorization': 'Bearer ' + token,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(putBody)
+    });
+    if (putResp.ok) {
+      showToast((successMsg || 'Pengaturan disimpan') + ' • ✅ Langsung aktif di Portal Orang Tua!');
+      return true;
+    }
+    showToast('⚠️ Gagal sinkron ke GitHub (HTTP ' + putResp.status + '). Pastikan izin token sudah benar.');
+  } catch (err) {
+    showToast('⚠️ Tersimpan lokal. Pastikan perangkat terhubung internet untuk sinkron ke GitHub.');
+  }
+  return false;
 }
 
 function copyAndEditLocksOnGithub() {
@@ -7025,48 +7118,92 @@ function copyAndEditLocksOnGithub() {
   if (navigator.clipboard && navigator.clipboard.writeText) {
     navigator.clipboard.writeText(payload).catch(() => {});
   }
-  showToast('📋 Isi locks.json disalin! Tempel (Ctrl+V) lalu Commit di halaman GitHub.');
+  showToast('📋 Isi locks.json disalin! Tempel (Ctrl+V) lalu klik Commit changes di GitHub.');
   window.open(PARENT_LOCKS_GH_EDIT_URL, '_blank');
 }
 
 async function pullPsasParentLocksFromServer() {
+  let data = null;
   try {
-    const resp = await fetch(PARENT_LOCKS_API_URL + '?t=' + Date.now(), { cache: 'no-store' });
-    if (!resp.ok) return;
-    const data = await resp.json();
-    if (!data || typeof data !== 'object') return;
-    ensurePsasFields(state);
-    ['kelas_3a', 'kelas_3b'].forEach(cid => {
-      if (Array.isArray(data[cid])) {
-        const obj = {};
-        data[cid].forEach(sid => { obj[sid] = true; });
-        state.psasParentLocks[cid] = obj;
-      }
+    const apiResp = await fetch(PARENT_LOCKS_GH_API_URL + '?t=' + Date.now(), {
+      cache: 'no-store',
+      headers: { 'Accept': 'application/vnd.github+json' }
     });
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
-    if (ui.page === 'psas') render();
+    if (apiResp.ok) {
+      const meta = await apiResp.json();
+      if (meta && meta.content) {
+        data = JSON.parse(decodeURIComponent(escape(atob(meta.content.replace(/\s+/g, '')))));
+      }
+    }
   } catch (e) {}
+  if (!data) {
+    try {
+      const resp = await fetch(PARENT_LOCKS_API_URL + '?t=' + Date.now(), { cache: 'no-store' });
+      if (resp.ok) data = await resp.json();
+    } catch (e) {}
+  }
+  if (!data || typeof data !== 'object') return;
+  const cfg = ensureParentPortalSettings();
+  if (typeof data.portalClosed === 'boolean') cfg.portalClosed = data.portalClosed;
+  if (typeof data.closedMessage === 'string' && data.closedMessage.trim()) cfg.closedMessage = data.closedMessage.trim();
+  if (typeof data.showSoal === 'boolean') cfg.showSoal = data.showSoal;
+  if (typeof data.showAnalisis === 'boolean') cfg.showAnalisis = data.showAnalisis;
+  if (typeof data.showKeys === 'boolean') cfg.showKeys = data.showKeys;
+  ['kelas_3a', 'kelas_3b'].forEach(cid => {
+    if (Array.isArray(data[cid])) {
+      const obj = {};
+      data[cid].forEach(sid => { obj[sid] = true; });
+      state.psasParentLocks[cid] = obj;
+    }
+  });
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+  if (ui.page === 'psas') render();
 }
 
-function togglePsasParentLock(subId, stayModal = false) {
+function toggleParentPortalSetting(key) {
+  const cfg = ensureParentPortalSettings();
+  cfg[key] = !cfg[key];
+  const labels = {
+    portalClosed: cfg.portalClosed ? '🚫 Portal Orang Tua DITUTUP sementara' : '✅ Portal Orang Tua DITAMPILKAN (Terbuka)',
+    showSoal: cfg.showSoal ? '✅ Tampilan Soal DITAMPILKAN' : '🚫 Tampilan Soal TIDAK DITAMPILKAN',
+    showAnalisis: cfg.showAnalisis ? '✅ Analisis Jawaban DITAMPILKAN' : '🚫 Analisis Jawaban TIDAK DITAMPILKAN',
+    showKeys: cfg.showKeys ? '✅ Kunci Jawaban DITAMPILKAN' : '🚫 Kunci Jawaban TIDAK DITAMPILKAN'
+  };
+  const msg = labels[key] || 'Pengaturan diperbarui';
+  saveState(msg);
+  openPsasParentPortalModal(PARENT_MODAL_CLASS_ID);
+  syncPsasParentLocksToServer(msg);
+}
+
+function updateParentClosedMessage(val) {
+  const cfg = ensureParentPortalSettings();
+  cfg.closedMessage = String(val || '').trim() || 'Portal Orang Tua sedang ditutup sementara oleh Wali Kelas untuk proses verifikasi nilai.';
+  saveState('Pesan penutupan portal disimpan');
+  syncPsasParentLocksToServer('Pesan penutupan diperbarui');
+}
+
+function togglePsasParentLock(subId, stayModal = false, clsIdOverride = null) {
   ensurePsasFields(state);
-  const cls = curClass();
+  const cid = clsIdOverride || (stayModal && PARENT_MODAL_CLASS_ID) || curClass().id;
+  const cls = state.classes.find(c => c.id === cid) || curClass();
   if (!state.psasParentLocks[cls.id]) state.psasParentLocks[cls.id] = {};
   const next = !state.psasParentLocks[cls.id][subId];
   if (next) state.psasParentLocks[cls.id][subId] = true;
   else delete state.psasParentLocks[cls.id][subId];
   const meta = getPsasSubjectMeta(subId);
   const msg = next
-    ? `🔒 ${meta.name} (${cls.name}) dikunci`
-    : `🔓 ${meta.name} (${cls.name}) dibuka`;
-  saveState(msg + ' — menyinkronkan...');
-  if (stayModal) openPsasParentPortalModal();
+    ? `🚫 ${meta.name} (${cls.name}) TIDAK ditampilkan di Portal Ortu`
+    : `✅ ${meta.name} (${cls.name}) DITAMPILKAN di Portal Ortu`;
+  saveState(msg);
+  if (stayModal) openPsasParentPortalModal(cls.id);
+  else render();
   syncPsasParentLocksToServer(msg);
 }
 
-function setAllPsasParentLocks(lockAll) {
+function setAllPsasParentLocks(lockAll, clsIdOverride = null) {
   ensurePsasFields(state);
-  const cls = curClass();
+  const cid = clsIdOverride || PARENT_MODAL_CLASS_ID || curClass().id;
+  const cls = state.classes.find(c => c.id === cid) || curClass();
   state.psasParentLocks[cls.id] = {};
   if (lockAll) {
     state.subjects.forEach(s => {
@@ -7076,10 +7213,10 @@ function setAllPsasParentLocks(lockAll) {
     });
   }
   const msg = lockAll
-    ? `🔒 Semua mapel ${cls.name} dikunci`
-    : `🔓 Semua mapel ${cls.name} dibuka`;
-  saveState(msg + ' — menyinkronkan...');
-  openPsasParentPortalModal();
+    ? `🚫 Semua mapel ${cls.name} TIDAK ditampilkan`
+    : `✅ Semua mapel ${cls.name} DITAMPILKAN`;
+  saveState(msg);
+  openPsasParentPortalModal(cls.id);
   syncPsasParentLocksToServer(msg);
 }
 
@@ -7087,8 +7224,14 @@ function setAllPsasParentLocks(lockAll) {
 setTimeout(() => { pullPsasParentLocksFromServer(); }, 400);
 
 function getPsasParentLockPayload() {
-  ensurePsasFields(state);
-  const out = {};
+  const cfg = ensureParentPortalSettings();
+  const out = {
+    portalClosed: !!cfg.portalClosed,
+    closedMessage: cfg.closedMessage || '',
+    showSoal: cfg.showSoal !== false,
+    showAnalisis: cfg.showAnalisis !== false,
+    showKeys: cfg.showKeys !== false
+  };
   (state.classes || []).forEach(c => {
     const map = state.psasParentLocks[c.id] || {};
     out[c.id] = Object.keys(map).filter(k => map[k]);
@@ -7098,9 +7241,12 @@ function getPsasParentLockPayload() {
 
 function getPsasParentSmartUrl() {
   const payload = getPsasParentLockPayload();
-  const hasAny = Object.values(payload).some(arr => arr.length > 0);
-  if (!hasAny) return PARENT_PORTAL_BASE_URL;
-  const encoded = btoa(unescape(encodeURIComponent(JSON.stringify(payload))))
+  const isDefault = !payload.portalClosed && payload.showSoal && payload.showAnalisis && payload.showKeys
+    && (!payload.kelas_3a || !payload.kelas_3a.length) && (!payload.kelas_3b || !payload.kelas_3b.length);
+  if (isDefault) return PARENT_PORTAL_BASE_URL + '/';
+  const compact = { ...payload };
+  if (!compact.portalClosed) delete compact.closedMessage;
+  const encoded = btoa(unescape(encodeURIComponent(JSON.stringify(compact))))
     .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   return `${PARENT_PORTAL_BASE_URL}/?k=${encoded}`;
 }
@@ -7108,7 +7254,7 @@ function getPsasParentSmartUrl() {
 function copyPsasParentSmartUrl() {
   const url = getPsasParentSmartUrl();
   if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(url).then(() => showToast('🔗 Link Portal Orang Tua (tersinkron kunci) berhasil disalin!'));
+    navigator.clipboard.writeText(url).then(() => showToast('🔗 Link Portal Orang Tua (tersinkron pengaturan) berhasil disalin!'));
   } else {
     prompt('Salin link Portal Orang Tua di bawah ini:', url);
   }
@@ -7117,60 +7263,143 @@ function copyPsasParentSmartUrl() {
 function downloadPsasParentLocksJson() {
   const payload = getPsasParentLockPayload();
   downloadFile(JSON.stringify(payload, null, 2), 'locks.json', 'application/json;charset=utf-8');
-  showToast('💾 File locks.json diunduh — taruh di folder deploy-portal-ortu lalu deploy untuk mengunci permanen.');
+  showToast('💾 File locks.json diunduh.');
 }
 
-function openPsasParentPortalModal() {
-  ensurePsasFields(state);
-  const cls = curClass();
-  const lockMap = state.psasParentLocks[cls.id] || {};
-  const lockedCount = state.subjects.filter(s => !!lockMap[s.id]).length;
-  const smartUrl = getPsasParentSmartUrl();
+function openPsasParentPortalModal(clsIdOverride) {
+  const cfg = ensureParentPortalSettings();
+  const activeCls = state.classes.find(c => c.id === (clsIdOverride || PARENT_MODAL_CLASS_ID)) || curClass();
+  PARENT_MODAL_CLASS_ID = activeCls.id;
 
-  const rows = state.subjects.map(s => {
-    const hasBank = !!(state.psasBanks[s.id] && state.psasBanks[s.id].questions?.length);
-    if (!hasBank) return '';
-    const locked = !!lockMap[s.id];
+  const lockMap = state.psasParentLocks[activeCls.id] || {};
+  const psasSubs = state.subjects.filter(s => !!(state.psasBanks[s.id] && state.psasBanks[s.id].questions?.length));
+  const hiddenCount = psasSubs.filter(s => !!lockMap[s.id]).length;
+  const visibleCount = psasSubs.length - hiddenCount;
+  const smartUrl = getPsasParentSmartUrl();
+  const hasToken = !!getParentGhToken();
+
+  const featureRow = (key, ico, title, desc, isOn) => `
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 11px;border:1px solid ${isOn ? '#bbf7d0' : '#fca5a5'};background:${isOn ? '#f0fdf4' : '#fef2f2'};border-radius:10px;">
+      <div>
+        <div style="font-weight:800;font-size:13px;">${ico} ${title}</div>
+        <div style="font-size:11.5px;color:${isOn ? '#15803d' : '#b91c1c'};font-weight:600;">${desc}</div>
+      </div>
+      <button type="button" class="btn ${isOn ? 'btn-success' : 'btn-danger'} btn-sm" style="white-space:nowrap;" onclick="toggleParentPortalSetting('${key}')">
+        ${isOn ? '✅ Tampilkan' : '🚫 Tidak Tampilkan'}
+      </button>
+    </div>`;
+
+  const rows = psasSubs.map(s => {
+    const hidden = !!lockMap[s.id];
     return `
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid ${locked ? '#fca5a5' : 'var(--border)'};background:${locked ? '#fef2f2' : 'var(--surface-2)'};border-radius:10px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 12px;border:1px solid ${hidden ? '#fca5a5' : 'var(--border)'};background:${hidden ? '#fef2f2' : 'var(--surface-2)'};border-radius:10px;">
         <div>
-          <div style="font-weight:800;font-size:13.5px;">${esc(s.name)}</div>
-          <div style="font-size:12px;color:${locked ? 'var(--danger)' : 'var(--success)'};font-weight:600;">
-            ${locked ? '🔒 Dikunci — Disembunyikan dari Portal Orang Tua' : '🔓 Terbuka — Tampil di Portal Orang Tua'}
+          <div style="font-weight:800;font-size:13px;">${esc(s.name)}</div>
+          <div style="font-size:11.5px;color:${hidden ? 'var(--danger)' : 'var(--success)'};font-weight:700;">
+            ${hidden ? '🚫 Tidak Ditampilkan di Portal Orang Tua' : '✅ Ditampilkan di Portal Orang Tua'}
           </div>
         </div>
-        <button type="button" class="btn ${locked ? 'btn-danger' : 'btn-outline'} btn-sm" onclick="togglePsasParentLock('${s.id}', true)">
-          ${locked ? '🔓 Buka Kunci' : '🔒 Kunci Mapel'}
-        </button>
+        <div style="display:flex;gap:5px;">
+          <button type="button" class="btn ${!hidden ? 'btn-success' : 'btn-outline'} btn-sm" style="padding:5px 9px;font-size:11.5px;" onclick="${hidden ? `togglePsasParentLock('${s.id}', true, '${activeCls.id}')` : ''}" ${!hidden ? 'disabled' : ''}>✅ Tampilkan</button>
+          <button type="button" class="btn ${hidden ? 'btn-danger' : 'btn-outline'} btn-sm" style="padding:5px 9px;font-size:11.5px;" onclick="${!hidden ? `togglePsasParentLock('${s.id}', true, '${activeCls.id}')` : ''}" ${hidden ? 'disabled' : ''}>🚫 Tidak Tampilkan</button>
+        </div>
       </div>`;
   }).join('');
 
   openModal(`
-    <div style="margin-bottom:12px;">
-      <h3 style="margin:0;">🔒 Kunci Nilai Portal Orang Tua (${esc(cls.name)})</h3>
-      <div style="font-size:12.5px;color:var(--muted);margin-top:3px;">
-        Mapel yang <strong>dikunci</strong> tidak akan ditampilkan dan tidak ikut dihitung rata-ratanya di Portal Orang Tua. Saat ini <strong>${lockedCount} mapel</strong> dikunci di ${esc(cls.name)}.
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:12px;">
+      <div>
+        <h3 style="margin:0;">🎛️ Kontrol Tampilan Portal Orang Tua</h3>
+        <div style="font-size:12px;color:var(--muted);margin-top:3px;">
+          Atur apa saja yang <strong>Ditampilkan</strong> atau <strong>Tidak Ditampilkan</strong> di HP Orang Tua (<code>razfymuh-bit.github.io/portal-orang-tua</code>).
+        </div>
+      </div>
+      <button type="button" class="btn btn-outline btn-sm" onclick="closeModal()">✕</button>
+    </div>
+
+    <!-- 1. Saklar Utama Tutup/Buka Portal -->
+    <div style="padding:11px 13px;border-radius:12px;border:1.5px solid ${cfg.portalClosed ? '#dc2626' : '#16a34a'};background:${cfg.portalClosed ? '#fef2f2' : '#f0fdf4'};margin-bottom:10px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+        <div>
+          <div style="font-weight:900;font-size:13.5px;color:${cfg.portalClosed ? '#991b1b' : '#166534'};">
+            ${cfg.portalClosed ? '🚫 Status Portal: TIDAK DITAMPILKAN (Ditutup Sementara)' : '🌐 Status Portal: DITAMPILKAN (Terbuka untuk Orang Tua)'}
+          </div>
+          <div style="font-size:11.5px;color:var(--muted);margin-top:2px;">
+            ${cfg.portalClosed ? 'Orang tua hanya melihat pesan verifikasi dan tidak bisa masuk sementara.' : 'Orang tua dapat login memilih Kelas, Nama Siswa, dan Tanggal Lahir.'}
+          </div>
+        </div>
+        <button type="button" class="btn ${cfg.portalClosed ? 'btn-success' : 'btn-danger'} btn-sm" onclick="toggleParentPortalSetting('portalClosed')">
+          ${cfg.portalClosed ? '✅ Tampilkan Portal' : '🚫 Tutup Portal Sementara'}
+        </button>
+      </div>
+      ${cfg.portalClosed ? `
+        <div style="margin-top:8px;">
+          <input type="text" value="${esc(cfg.closedMessage)}" placeholder="Pesan untuk orang tua saat portal ditutup..." style="width:100%;font-size:12px;padding:7px 9px;border:1px solid #fca5a5;border-radius:8px;background:#fff;" onchange="updateParentClosedMessage(this.value)" />
+        </div>` : ''}
+    </div>
+
+    <!-- 2. Saklar Fitur (Soal, Analisis Jawaban, Kunci) -->
+    <div style="font-size:11.5px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:0.4px;margin-bottom:6px;">Kontrol Tampilan Fitur Laporan (Semua Kelas):</div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:7px;margin-bottom:12px;">
+      ${featureRow('showSoal', '📄', 'Tampilan Soal', cfg.showSoal ? 'Orang tua dapat melihat daftar soal' : 'Daftar soal disembunyikan', cfg.showSoal)}
+      ${featureRow('showAnalisis', '🔍', 'Analisis Jawaban Siswa', cfg.showAnalisis ? 'Jawaban & poin per soal tampil' : 'Analisis per soal disembunyikan', cfg.showAnalisis)}
+      ${featureRow('showKeys', '🔑', 'Kunci Jawaban & Rubrik', cfg.showKeys ? 'Kunci jawaban tampil di laporan' : 'Kunci jawaban disembunyikan', cfg.showKeys)}
+    </div>
+
+    <!-- 3. Saklar per Mata Pelajaran (Kelas 3A / 3B) -->
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+      <div style="display:inline-flex;gap:5px;align-items:center;">
+        <span style="font-size:11.5px;font-weight:800;color:var(--muted);text-transform:uppercase;">Per Mapel:</span>
+        ${state.classes.map(c => `<button type="button" class="btn ${c.id===activeCls.id?'btn-primary':'btn-outline'} btn-sm" style="padding:4px 10px;font-size:12px;" onclick="openPsasParentPortalModal('${c.id}')">${esc(c.name)}</button>`).join('')}
+        <span class="badge badge-gray">${visibleCount} Tampil • ${hiddenCount} Sembunyi</span>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button type="button" class="btn btn-success btn-sm" style="padding:4px 9px;font-size:11.5px;" onclick="setAllPsasParentLocks(false, '${activeCls.id}')">✅ Tampilkan Semua</button>
+        <button type="button" class="btn btn-danger btn-sm" style="padding:4px 9px;font-size:11.5px;" onclick="setAllPsasParentLocks(true, '${activeCls.id}')">🚫 Sembunyikan Semua</button>
       </div>
     </div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
-      <button type="button" class="btn btn-danger btn-sm" onclick="setAllPsasParentLocks(true)">🔒 Kunci Semua Mapel</button>
-      <button type="button" class="btn btn-success btn-sm" onclick="setAllPsasParentLocks(false)">🔓 Buka Semua Mapel</button>
-      <div class="spacer"></div>
-      <button type="button" class="btn btn-primary btn-sm" onclick="copyAndEditLocksOnGithub()">✏️ Terapkan ke GitHub (locks.json)</button>
-      <button type="button" class="btn btn-outline btn-sm" onclick="downloadPsasParentLocksJson()">💾 Unduh locks.json</button>
-    </div>
-    <div style="display:flex;flex-direction:column;gap:8px;max-height:46vh;overflow-y:auto;margin-bottom:14px;">
+
+    <div style="display:flex;flex-direction:column;gap:6px;max-height:30vh;overflow-y:auto;margin-bottom:12px;">
       ${rows}
     </div>
-    <div style="padding:11px 12px;border-radius:10px;background:var(--surface-2);border:1px solid var(--border);margin-bottom:12px;">
-      <div style="font-size:12px;font-weight:800;margin-bottom:4px;">🔗 Link Portal Orang Tua (Tersinkron Status Kunci):</div>
+
+    <!-- 4. Sinkronisasi 1-Klik ke GitHub & Link Pintar -->
+    <div style="padding:10px 12px;border-radius:10px;background:${hasToken ? '#ecfdf5' : '#fffbeb'};border:1px solid ${hasToken ? '#6ee7b7' : '#fcd34d'};margin-bottom:10px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+        <div style="font-size:12px;font-weight:800;color:${hasToken ? '#065f46' : '#92400e'};">
+          ${hasToken ? '🟢 Sinkron Otomatis 1-Klik GitHub AKTIF (perubahan langsung berlaku di HP Orang Tua!)' : '⚡ Aktifkan Sinkron 1-Klik Otomatis ke GitHub (Opsional, cukup 1 kali pasang token)'}
+        </div>
+        ${hasToken ? `
+          <div style="display:flex;gap:6px;">
+            <button type="button" class="btn btn-success btn-sm" style="padding:4px 9px;font-size:11.5px;" onclick="syncPsasParentLocksToServer('🔄 Sinkron ulang')">🔄 Sinkron Sekarang</button>
+            <button type="button" class="btn btn-outline btn-sm" style="padding:4px 9px;font-size:11.5px;" onclick="clearParentGhToken()">Lepas Token</button>
+          </div>` : ''}
+      </div>
+      ${!hasToken ? `
+        <div style="font-size:11.5px;color:#78350f;margin:5px 0 7px;line-height:1.4;">
+          1. Klik <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" style="font-weight:800;color:#1d4ed8;">Buat Token GitHub</a> → pilih <strong>Only select repositories: portal-orang-tua</strong> → <strong>Repository permissions → Contents: Read and write</strong> → <strong>Generate token</strong>.<br>
+          2. Tempel token di bawah (hanya tersimpan di browser Pak Razfy), atau pakai tombol manual <strong>✏️ Terapkan ke GitHub</strong>.
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <input type="password" id="ghTokenInput" placeholder="Tempel GitHub Fine-Grained Token (github_pat_...)..." style="flex:1;min-width:200px;font-size:12px;padding:6px 9px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;" />
+          <button type="button" class="btn btn-primary btn-sm" onclick="saveParentGhToken()">💾 Simpan Token</button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="copyAndEditLocksOnGithub()">✏️ Terapkan Manual di GitHub</button>
+        </div>` : ''}
+    </div>
+
+    <div style="padding:9px 11px;border-radius:10px;background:var(--surface-2);border:1px solid var(--border);margin-bottom:10px;">
+      <div style="font-size:11.5px;font-weight:800;margin-bottom:4px;">🔗 Link Pintar Portal Orang Tua (langsung membawa status tampil/sembunyi di atas):</div>
       <div style="display:flex;gap:8px;align-items:center;">
-        <input type="text" readonly value="${esc(smartUrl)}" style="flex:1;font-size:12px;padding:7px 9px;border:1px solid var(--border);border-radius:8px;background:#fff;" onclick="this.select()" />
+        <input type="text" readonly value="${esc(smartUrl)}" style="flex:1;font-size:11.5px;padding:6px 9px;border:1px solid var(--border);border-radius:8px;background:#fff;" onclick="this.select()" />
         <button type="button" class="btn btn-primary btn-sm" onclick="copyPsasParentSmartUrl()">📋 Salin Link</button>
       </div>
     </div>
+
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-      <button type="button" class="btn btn-success btn-sm" onclick="openParentLoginCards()">🪪 Cetak Kartu Login Orang Tua (${esc(cls.name)})</button>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button type="button" class="btn btn-success btn-sm" onclick="openParentLoginCards('${activeCls.name}')">🪪 Cetak Kartu Login (${esc(activeCls.name)})</button>
+        <button type="button" class="btn btn-outline btn-sm" onclick="downloadPsasParentLocksJson()">💾 Unduh locks.json</button>
+      </div>
       <button type="button" class="btn btn-outline btn-sm" onclick="closeModal()">Tutup</button>
     </div>
   `, true);
@@ -7307,7 +7536,7 @@ function viewPsasSubject(cls, subId) {
           <input type="number" class="psas-ws-kkm" min="0" max="100" value="${kkm}" onchange="setPsasKkm('${subId}', this.value)" />
         </div>
         <div class="spacer"></div>
-        <button class="psas-hero-btn" style="${isPsasSubjectLocked(subId, cls.id) ? 'background:#dc2626;border-color:#fca5a5;color:#fff;' : ''}" onclick="togglePsasParentLock('${subId}')">${isPsasSubjectLocked(subId, cls.id) ? '🔒 Dikunci dari Ortu' : '🔓 Tampil di Ortu'}</button>
+        <button class="psas-hero-btn" style="${isPsasSubjectLocked(subId, cls.id) ? 'background:#dc2626;border-color:#fca5a5;color:#fff;' : ''}" onclick="togglePsasParentLock('${subId}')">${isPsasSubjectLocked(subId, cls.id) ? '🚫 Tidak Tampil di Ortu' : '👁️ Tampil di Ortu'}</button>
         <button class="psas-hero-btn primary" onclick="syncPsasSubjectToGradebook('${subId}')">🔄 Kirim ke Buku Nilai</button>
         <button class="psas-hero-btn" onclick="openPsasRemedialModal('${subId}')">📋 Remedial</button>
         <button class="psas-hero-btn" onclick="exportPsasSubjectCSV('${subId}')">📥 Excel</button>
