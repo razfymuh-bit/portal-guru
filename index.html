@@ -6707,6 +6707,13 @@ const PSAS_SUBJECT_COLORS = {
 function ensurePsasFields(st) {
   if (!st.psasBanks) st.psasBanks = {};
   if (!st.psasParentLocks || typeof st.psasParentLocks !== 'object') st.psasParentLocks = {};
+  if (st.psasLockInit !== 'v1_pjok_lock') {
+    if (!st.psasParentLocks.kelas_3a) st.psasParentLocks.kelas_3a = {};
+    if (!st.psasParentLocks.kelas_3b) st.psasParentLocks.kelas_3b = {};
+    st.psasParentLocks.kelas_3a.pjok = true;
+    st.psasParentLocks.kelas_3b.pjok = true;
+    st.psasLockInit = 'v1_pjok_lock';
+  }
   Object.keys(PSAS_DEFAULT_BANKS).forEach(subId => {
     if (!st.psasBanks[subId] || !Array.isArray(st.psasBanks[subId].questions) || !st.psasBanks[subId].questions.length) {
       st.psasBanks[subId] = JSON.parse(JSON.stringify(PSAS_DEFAULT_BANKS[subId]));
