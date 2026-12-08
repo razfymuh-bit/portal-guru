@@ -342,7 +342,7 @@ function buildWaText(s) {
     '👤 Nama Siswa (Username): *' + s.name + '*',
     '🔑 Password (Tanggal Lahir): *' + s.dobLabel + '*',
     '',
-    'Silakan klik link di atas, ketik Nama Lengkap Siswa, lalu pilih Tanggal, Bulan, dan Tahun Lahir ananda untuk melihat hasil PSAS.',
+    'Silakan klik link di atas, pilih *' + s.className + '*, pilih Nama Siswa dari daftar, lalu pilih Tanggal, Bulan, dan Tahun Lahir ananda untuk melihat hasil PSAS.',
     'Terima kasih. — Pak Muhammad Razfy (Wali Kelas)'
   ].join('\n');
 }
@@ -365,7 +365,7 @@ function copyAllWaMessage() {
   const lines = [
     '*DAFTAR AKUN LOGIN PORTAL ORANG TUA — ' + label.toUpperCase() + '*',
     'SDN Lubang Buaya 01 • Link: ' + PORTAL_URL,
-    '_(Login menggunakan Nama Lengkap Siswa + Pilih Tanggal Lahir)_',
+    '_(Login: Pilih Kelas 3A/3B → Pilih Nama Siswa → Pilih Tanggal Lahir)_',
     ''
   ];
   list.forEach(s => {
@@ -416,7 +416,7 @@ function cardHtml(s) {
         </div>
       </div>
       <div class="lc-foot">
-        <span><strong>Cara Masuk:</strong> Scan QR / buka link → ketik Nama Siswa → pilih Tanggal, Bulan &amp; Tahun Lahir.</span>
+        <span><strong>Cara Masuk:</strong> Scan QR / buka link → pilih Kelas &amp; Nama Siswa → pilih Tanggal Lahir.</span>
         <button type="button" class="lc-wa-btn no-print" onclick="copyStudentWa('${s.id}')">💬 Salin WA</button>
       </div>
     </div>`;
