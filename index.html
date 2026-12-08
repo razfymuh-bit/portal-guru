@@ -1835,6 +1835,7 @@
       <button class="nav-btn nav-sub-item" data-sup="bank_soal" onclick="openSupDirect('bank_soal')"><span class="nav-ico">🗃️</span>Bank Soal</button>
       <button class="nav-btn nav-sub-item" data-sup="remedial" onclick="openSupDirect('remedial')"><span class="nav-ico">🔄</span>Remedial &amp; Pengayaan</button>
       <button class="nav-btn nav-sub-item" data-sup="rapor_serah" onclick="openSupDirect('rapor_serah')"><span class="nav-ico">📑</span>Penyerahan Rapor</button>
+      <button class="nav-btn nav-sub-item" data-page="pdbk" onclick="navigate('pdbk')"><span class="nav-ico">💙</span>Penilaian PDBK (PPI)</button>
       <button class="nav-btn nav-sub-item" onclick="openPsasParentPortalModal()"><span class="nav-ico">🎛️</span>Kontrol Portal Ortu</button>
 
       <div class="nav-section-lbl">Kesiswaan, BK &amp; Kelas</div>
@@ -2677,6 +2678,7 @@ function render() {
     absensi: 'Absensi Harian & Rekap Bulanan',
     nilai: 'Buku Nilai Kurikulum Merdeka',
     psas: 'Portal Analisis PSAS (30 Butir Soal)',
+    pdbk: 'Penilaian Adaptif PDBK (Program Pembelajaran Individual)',
     siswa: 'Data Siswa, Jadwal & Piket',
     jurnal: 'Jurnal Mengajar & Catatan Siswa',
     administrasi: 'Administrasi Kelas (Prota, Promes & Lainnya)',
@@ -2718,6 +2720,11 @@ function render() {
     const isWideNilai = ui.gradeTab === 'mapel' || ui.gradeTab === 'leger' || (ui.gradeTab === 'analisis' && ui.anaMode === 'butir');
     renderPrintChrome(nTitle, isWideNilai, isWideNilai);
     root.innerHTML = viewNilai();
+  }
+  else if (ui.page === 'pdbk') {
+    stopHeroClock();
+    renderPrintChrome('Laporan Penilaian Adaptif PDBK (PPI)');
+    root.innerHTML = viewPdbk();
   }
   else if (ui.page === 'psas') {
     stopHeroClock();
@@ -3513,7 +3520,7 @@ function viewNilai() {
                 const sasVal = g.sas ?? '';
                 return `<tr>
                   <td style="text-align:center;font-weight:700;color:var(--muted);">${absen}</td>
-                  <td class="td-name"><div style="font-weight:700;color:var(--text);">${esc(st.name)}</div></td>
+                  <td class="td-name"><div style="font-weight:700;color:var(--text);">${esc(st.name)} ${isPdbkStudent(st.id) ? `<span class="badge" style="background:#dbeafe;color:#1d4ed8;cursor:pointer;font-size:10px;padding:1px 6px;margin-left:3px;" title="Buka Penilaian PDBK (PPI)" onclick="openPdbkStudent('${st.id}')">💙 PDBK</span>` : ''}</div></td>
                   ${slmFields.map(field => {
                     const val = g[field] ?? '';
                     return `<td style="text-align:center;">
@@ -7763,7 +7770,7 @@ function viewPsasSubject(cls, subId) {
           <tbody>
             ${list.map(s => `<tr style="cursor:pointer" onclick="openPsasStudentModal('${subId}','${s.id}')">
               <td style="text-align:center">${s.absen}</td>
-              <td><strong>${esc(s.nama)}</strong><div style="font-size:11px;color:var(--muted)">NISN: ${esc(s.nisn || '-')}</div></td>
+              <td><strong>${esc(s.nama)}</strong> ${isPdbkStudent(s.id) ? `<span class="badge" style="background:#dbeafe;color:#1d4ed8;cursor:pointer;margin-left:4px;" title="Buka Penilaian PDBK (PPI)" onclick="event.stopPropagation(); openPdbkStudent('${s.id}')">💙 PDBK</span>` : ''}<div style="font-size:11px;color:var(--muted)">NISN: ${esc(s.nisn || '-')}</div></td>
               <td style="text-align:center"><span class="badge badge-gray">${esc(s.jk)}</span></td>
               ${types.map(t => `<td style="text-align:center">${s.graded ? s.typeScores[t] : '-'}</td>`).join('')}
               <td style="text-align:center;font-weight:700">${s.graded ? s.totalScore : '-'}</td>
@@ -14007,6 +14014,395 @@ function renderBankSoalGeneratorView(cls, backBar) {
       </div>
     `}
   </div>`;
+}
+
+
+/* ==================== PENILAIAN ADAPTIF PDBK (PPI — INKLUSIF SD) ==================== */
+const PDBK_LEVELS = {
+  M:    { code: 'M',    label: 'Mandiri',            short: 'Mandiri',       color: '#15803d', bg: '#dcfce7', border: '#86efac' },
+  BM:   { code: 'BM',   label: 'Bimbingan Minimal',  short: 'Bimb. Minimal', color: '#1d4ed8', bg: '#dbeafe', border: '#93c5fd' },
+  BP:   { code: 'BP',   label: 'Bimbingan Penuh',    short: 'Bimb. Penuh',   color: '#b45309', bg: '#fef3c7', border: '#fcd34d' },
+  BB:   { code: 'BB',   label: 'Mulai Mengenal',     short: 'Mulai Mengenal',color: '#7e22ce', bg: '#f3e8ff', border: '#d8b4fe' },
+  WAIT: { code: 'WAIT', label: 'Menunggu Guru Mapel',short: 'Menunggu Mapel',color: '#475569', bg: '#f1f5f9', border: '#cbd5e1' }
+};
+const PDBK_DEFAULT_SEED = {"updatedAt":"2026-12-08","students":{"3a_10":{"active":true,"program":"Program Pembelajaran Individual (PPI) — Pendidikan Inklusif SD","catatanWali":"Ananda BARRY ACHMAD ZAEN menunjukkan semangat dan kemauan belajar yang baik di Kelas 3A. Penilaian dilaksanakan secara adaptif sesuai kemampuan fungsional dan tahapan perkembangan individual ananda. Kerja sama pendampingan yang hangat antara guru dan orang tua sangat membantu kemajuan ananda.","rekomendasiRumah":"Berikan instruksi singkat satu per satu, apresiasi setiap usaha kecil ananda, serta latih kebiasaan membaca/berhitung fungsional selama 10–15 menit sehari dalam suasana santai.","aspek":[{"id":"komunikasi","nama":"Komunikasi & Interaksi Sosial","level":"BM","deskripsi":"Mampu merespons sapaan, berinteraksi dengan teman sebaya, dan menyampaikan kebutuhan sederhana dengan arahan singkat."},{"id":"fokus","nama":"Fokus & Perhatian Belajar","level":"BP","deskripsi":"Memerlukan pengingat singkat dan jeda terarah agar tetap fokus menyelesaikan kegiatan belajar bertahap."},{"id":"motorik","nama":"Motorik Halus & Literasi Fungsional","level":"BM","deskripsi":"Mampu menyalin huruf/kata sederhana dan mengenal gambar kontekstual dengan pendampingan ringan."},{"id":"mandiri","nama":"Kemandirian & Bina Diri","level":"M","deskripsi":"Mampu menjaga perlengkapan belajar, mengikuti rutinitas kelas, dan mematuhi kesepakatan kelas dengan baik."}],"mapel":{"pp":{"level":"BM","deskripsi":"Mengenal aturan sederhana di sekolah dan rumah serta menunjukkan sikap sopan santun dengan arahan singkat.","saran":"Biasakan praktik antre, berbagi, dan membantu tugas ringan di rumah."},"bindo":{"level":"BM","deskripsi":"Mampu menyimak cerita bergambar dan menjawab pertanyaan sederhana secara lisan atau tertulis bertahap.","saran":"Bacakan cerita pendek bergambar lalu ajak ananda menceritakan kembali dengan bahasanya."},"mtk":{"level":"BP","deskripsi":"Mengenal bilangan dasar dan operasi hitung sederhana dengan bantuan benda konkret atau gambar.","saran":"Latih berhitung menggunakan benda nyata sehari-hari (buah, kancing, uang mainan)."},"ipas":{"level":"BM","deskripsi":"Mampu mengenali makhluk hidup, benda di sekitar, dan kebiasaan hemat energi melalui pengamatan gambar.","saran":"Ajak ananda mengamati tanaman, hewan, dan benda di lingkungan rumah."},"seni":{"level":"M","deskripsi":"Antusias mengikuti kegiatan menggambar, mewarnai, dan mengenal bentuk/tekstur sederhana secara kreatif.","saran":"Sediakan buku gambar dan alat warna untuk melatih motorik halus dan ekspresi diri."},"bing":{"level":"BP","deskripsi":"Mulai mengenal kosakata sederhana bahasa Inggris tentang makanan, minuman, dan hobi dengan bantuan gambar.","saran":"Kenalkan 2–3 kosakata gambar sederhana sambil bermain di rumah."},"plbj":{"level":"BM","deskripsi":"Mengenal lagu daerah, makanan khas, dan permainan tradisional Jakarta melalui kegiatan interaktif.","saran":"Kenalkan budaya sekitar dan permainan tradisional bersama keluarga."},"pai":{"level":"WAIT","deskripsi":"Menunggu laporan perkembangan adaptif dari guru mata pelajaran Pendidikan Agama Islam.","saran":"Terus biasakan doa harian dan akhlak mulia di rumah."},"pjok":{"level":"WAIT","deskripsi":"Menunggu laporan perkembangan adaptif dari guru mata pelajaran PJOK.","saran":"Ajak ananda bermain gerak ringan untuk melatih motorik kasar."}}},"3b_15":{"active":true,"program":"Program Pembelajaran Individual (PPI) — Pendidikan Inklusif SD","catatanWali":"Ananda MOCHAMMAD ALVINO menunjukkan semangat dan kemauan belajar yang baik di Kelas 3B. Penilaian dilaksanakan secara adaptif sesuai kemampuan fungsional dan tahapan perkembangan individual ananda. Kerja sama pendampingan yang hangat antara guru dan orang tua sangat membantu kemajuan ananda.","rekomendasiRumah":"Berikan instruksi singkat satu per satu, apresiasi setiap usaha kecil ananda, serta latih kebiasaan membaca/berhitung fungsional selama 10–15 menit sehari dalam suasana santai.","aspek":[{"id":"komunikasi","nama":"Komunikasi & Interaksi Sosial","level":"BM","deskripsi":"Mampu merespons sapaan, berinteraksi dengan teman sebaya, dan menyampaikan kebutuhan sederhana dengan arahan singkat."},{"id":"fokus","nama":"Fokus & Perhatian Belajar","level":"BP","deskripsi":"Memerlukan pengingat singkat dan jeda terarah agar tetap fokus menyelesaikan kegiatan belajar bertahap."},{"id":"motorik","nama":"Motorik Halus & Literasi Fungsional","level":"BM","deskripsi":"Mampu menyalin huruf/kata sederhana dan mengenal gambar kontekstual dengan pendampingan ringan."},{"id":"mandiri","nama":"Kemandirian & Bina Diri","level":"M","deskripsi":"Mampu menjaga perlengkapan belajar, mengikuti rutinitas kelas, dan mematuhi kesepakatan kelas dengan baik."}],"mapel":{"pp":{"level":"BM","deskripsi":"Mengenal aturan sederhana di sekolah dan rumah serta menunjukkan sikap sopan santun dengan arahan singkat.","saran":"Biasakan praktik antre, berbagi, dan membantu tugas ringan di rumah."},"bindo":{"level":"BM","deskripsi":"Mampu menyimak cerita bergambar dan menjawab pertanyaan sederhana secara lisan atau tertulis bertahap.","saran":"Bacakan cerita pendek bergambar lalu ajak ananda menceritakan kembali dengan bahasanya."},"mtk":{"level":"BP","deskripsi":"Mengenal bilangan dasar dan operasi hitung sederhana dengan bantuan benda konkret atau gambar.","saran":"Latih berhitung menggunakan benda nyata sehari-hari (buah, kancing, uang mainan)."},"ipas":{"level":"BM","deskripsi":"Mampu mengenali makhluk hidup, benda di sekitar, dan kebiasaan hemat energi melalui pengamatan gambar.","saran":"Ajak ananda mengamati tanaman, hewan, dan benda di lingkungan rumah."},"seni":{"level":"M","deskripsi":"Antusias mengikuti kegiatan menggambar, mewarnai, dan mengenal bentuk/tekstur sederhana secara kreatif.","saran":"Sediakan buku gambar dan alat warna untuk melatih motorik halus dan ekspresi diri."},"bing":{"level":"BP","deskripsi":"Mulai mengenal kosakata sederhana bahasa Inggris tentang makanan, minuman, dan hobi dengan bantuan gambar.","saran":"Kenalkan 2–3 kosakata gambar sederhana sambil bermain di rumah."},"plbj":{"level":"BM","deskripsi":"Mengenal lagu daerah, makanan khas, dan permainan tradisional Jakarta melalui kegiatan interaktif.","saran":"Kenalkan budaya sekitar dan permainan tradisional bersama keluarga."},"pai":{"level":"WAIT","deskripsi":"Menunggu laporan perkembangan adaptif dari guru mata pelajaran Pendidikan Agama Islam.","saran":"Terus biasakan doa harian dan akhlak mulia di rumah."},"pjok":{"level":"WAIT","deskripsi":"Menunggu laporan perkembangan adaptif dari guru mata pelajaran PJOK.","saran":"Ajak ananda bermain gerak ringan untuk melatih motorik kasar."}}},"3b_16":{"active":true,"program":"Program Pembelajaran Individual (PPI) — Pendidikan Inklusif SD","catatanWali":"Ananda MUHAMMAD ALFARIZI menunjukkan semangat dan kemauan belajar yang baik di Kelas 3B. Penilaian dilaksanakan secara adaptif sesuai kemampuan fungsional dan tahapan perkembangan individual ananda. Kerja sama pendampingan yang hangat antara guru dan orang tua sangat membantu kemajuan ananda.","rekomendasiRumah":"Berikan instruksi singkat satu per satu, apresiasi setiap usaha kecil ananda, serta latih kebiasaan membaca/berhitung fungsional selama 10–15 menit sehari dalam suasana santai.","aspek":[{"id":"komunikasi","nama":"Komunikasi & Interaksi Sosial","level":"BM","deskripsi":"Mampu merespons sapaan, berinteraksi dengan teman sebaya, dan menyampaikan kebutuhan sederhana dengan arahan singkat."},{"id":"fokus","nama":"Fokus & Perhatian Belajar","level":"BP","deskripsi":"Memerlukan pengingat singkat dan jeda terarah agar tetap fokus menyelesaikan kegiatan belajar bertahap."},{"id":"motorik","nama":"Motorik Halus & Literasi Fungsional","level":"BM","deskripsi":"Mampu menyalin huruf/kata sederhana dan mengenal gambar kontekstual dengan pendampingan ringan."},{"id":"mandiri","nama":"Kemandirian & Bina Diri","level":"M","deskripsi":"Mampu menjaga perlengkapan belajar, mengikuti rutinitas kelas, dan mematuhi kesepakatan kelas dengan baik."}],"mapel":{"pp":{"level":"BM","deskripsi":"Mengenal aturan sederhana di sekolah dan rumah serta menunjukkan sikap sopan santun dengan arahan singkat.","saran":"Biasakan praktik antre, berbagi, dan membantu tugas ringan di rumah."},"bindo":{"level":"BM","deskripsi":"Mampu menyimak cerita bergambar dan menjawab pertanyaan sederhana secara lisan atau tertulis bertahap.","saran":"Bacakan cerita pendek bergambar lalu ajak ananda menceritakan kembali dengan bahasanya."},"mtk":{"level":"BP","deskripsi":"Mengenal bilangan dasar dan operasi hitung sederhana dengan bantuan benda konkret atau gambar.","saran":"Latih berhitung menggunakan benda nyata sehari-hari (buah, kancing, uang mainan)."},"ipas":{"level":"BM","deskripsi":"Mampu mengenali makhluk hidup, benda di sekitar, dan kebiasaan hemat energi melalui pengamatan gambar.","saran":"Ajak ananda mengamati tanaman, hewan, dan benda di lingkungan rumah."},"seni":{"level":"M","deskripsi":"Antusias mengikuti kegiatan menggambar, mewarnai, dan mengenal bentuk/tekstur sederhana secara kreatif.","saran":"Sediakan buku gambar dan alat warna untuk melatih motorik halus dan ekspresi diri."},"bing":{"level":"BP","deskripsi":"Mulai mengenal kosakata sederhana bahasa Inggris tentang makanan, minuman, dan hobi dengan bantuan gambar.","saran":"Kenalkan 2–3 kosakata gambar sederhana sambil bermain di rumah."},"plbj":{"level":"BM","deskripsi":"Mengenal lagu daerah, makanan khas, dan permainan tradisional Jakarta melalui kegiatan interaktif.","saran":"Kenalkan budaya sekitar dan permainan tradisional bersama keluarga."},"pai":{"level":"WAIT","deskripsi":"Menunggu laporan perkembangan adaptif dari guru mata pelajaran Pendidikan Agama Islam.","saran":"Terus biasakan doa harian dan akhlak mulia di rumah."},"pjok":{"level":"WAIT","deskripsi":"Menunggu laporan perkembangan adaptif dari guru mata pelajaran PJOK.","saran":"Ajak ananda bermain gerak ringan untuk melatih motorik kasar."}}},"3b_20":{"active":true,"program":"Program Pembelajaran Individual (PPI) — Pendidikan Inklusif SD","catatanWali":"Ananda MUHAMMAD NABIL ARROFI menunjukkan semangat dan kemauan belajar yang baik di Kelas 3B. Penilaian dilaksanakan secara adaptif sesuai kemampuan fungsional dan tahapan perkembangan individual ananda. Kerja sama pendampingan yang hangat antara guru dan orang tua sangat membantu kemajuan ananda.","rekomendasiRumah":"Berikan instruksi singkat satu per satu, apresiasi setiap usaha kecil ananda, serta latih kebiasaan membaca/berhitung fungsional selama 10–15 menit sehari dalam suasana santai.","aspek":[{"id":"komunikasi","nama":"Komunikasi & Interaksi Sosial","level":"BM","deskripsi":"Mampu merespons sapaan, berinteraksi dengan teman sebaya, dan menyampaikan kebutuhan sederhana dengan arahan singkat."},{"id":"fokus","nama":"Fokus & Perhatian Belajar","level":"BP","deskripsi":"Memerlukan pengingat singkat dan jeda terarah agar tetap fokus menyelesaikan kegiatan belajar bertahap."},{"id":"motorik","nama":"Motorik Halus & Literasi Fungsional","level":"BM","deskripsi":"Mampu menyalin huruf/kata sederhana dan mengenal gambar kontekstual dengan pendampingan ringan."},{"id":"mandiri","nama":"Kemandirian & Bina Diri","level":"M","deskripsi":"Mampu menjaga perlengkapan belajar, mengikuti rutinitas kelas, dan mematuhi kesepakatan kelas dengan baik."}],"mapel":{"pp":{"level":"BM","deskripsi":"Mengenal aturan sederhana di sekolah dan rumah serta menunjukkan sikap sopan santun dengan arahan singkat.","saran":"Biasakan praktik antre, berbagi, dan membantu tugas ringan di rumah."},"bindo":{"level":"BM","deskripsi":"Mampu menyimak cerita bergambar dan menjawab pertanyaan sederhana secara lisan atau tertulis bertahap.","saran":"Bacakan cerita pendek bergambar lalu ajak ananda menceritakan kembali dengan bahasanya."},"mtk":{"level":"BP","deskripsi":"Mengenal bilangan dasar dan operasi hitung sederhana dengan bantuan benda konkret atau gambar.","saran":"Latih berhitung menggunakan benda nyata sehari-hari (buah, kancing, uang mainan)."},"ipas":{"level":"BM","deskripsi":"Mampu mengenali makhluk hidup, benda di sekitar, dan kebiasaan hemat energi melalui pengamatan gambar.","saran":"Ajak ananda mengamati tanaman, hewan, dan benda di lingkungan rumah."},"seni":{"level":"M","deskripsi":"Antusias mengikuti kegiatan menggambar, mewarnai, dan mengenal bentuk/tekstur sederhana secara kreatif.","saran":"Sediakan buku gambar dan alat warna untuk melatih motorik halus dan ekspresi diri."},"bing":{"level":"BP","deskripsi":"Mulai mengenal kosakata sederhana bahasa Inggris tentang makanan, minuman, dan hobi dengan bantuan gambar.","saran":"Kenalkan 2–3 kosakata gambar sederhana sambil bermain di rumah."},"plbj":{"level":"BM","deskripsi":"Mengenal lagu daerah, makanan khas, dan permainan tradisional Jakarta melalui kegiatan interaktif.","saran":"Kenalkan budaya sekitar dan permainan tradisional bersama keluarga."},"pai":{"level":"WAIT","deskripsi":"Menunggu laporan perkembangan adaptif dari guru mata pelajaran Pendidikan Agama Islam.","saran":"Terus biasakan doa harian dan akhlak mulia di rumah."},"pjok":{"level":"WAIT","deskripsi":"Menunggu laporan perkembangan adaptif dari guru mata pelajaran PJOK.","saran":"Ajak ananda bermain gerak ringan untuk melatih motorik kasar."}}}}};
+const PDBK_GH_API_URL = 'https://api.github.com/repos/razfymuh-bit/portal-orang-tua/contents/pdbk.json';
+const PDBK_GH_EDIT_URL = 'https://github.com/razfymuh-bit/portal-orang-tua/edit/main/pdbk.json';
+
+function ensurePdbkState() {
+  if (!state.pdbkData || typeof state.pdbkData !== 'object' || !state.pdbkData.students) {
+    state.pdbkData = JSON.parse(JSON.stringify(PDBK_DEFAULT_SEED));
+  }
+  // Ensure the 4 default PDBK students exist if never deleted explicitly
+  if (!state.pdbkSeedInit) {
+    Object.keys(PDBK_DEFAULT_SEED.students).forEach(sid => {
+      if (!state.pdbkData.students[sid]) {
+        state.pdbkData.students[sid] = JSON.parse(JSON.stringify(PDBK_DEFAULT_SEED.students[sid]));
+      }
+    });
+    state.pdbkSeedInit = true;
+  }
+  return state.pdbkData;
+}
+
+function isPdbkStudent(studentId) {
+  const d = ensurePdbkState();
+  return !!(d.students && d.students[studentId] && d.students[studentId].active !== false);
+}
+
+function findStudentWithClass(studentId) {
+  for (const c of (state.classes || [])) {
+    const st = (c.students || []).find(x => x.id === studentId);
+    if (st) return { st, cls: c };
+  }
+  return null;
+}
+
+function openPdbkStudent(studentId) {
+  ui.pdbkStudentId = studentId;
+  navigate('pdbk');
+}
+
+function makeFreshPdbkRecord(name, className) {
+  const sample = JSON.parse(JSON.stringify(PDBK_DEFAULT_SEED.students['3a_10']));
+  sample.catatanWali = `Ananda ${name} menunjukkan semangat dan kemauan belajar yang baik di ${className}. Penilaian dilaksanakan secara adaptif sesuai kemampuan fungsional dan tahapan perkembangan individual ananda.`;
+  return sample;
+}
+
+function setPdbkAspekLevel(studentId, idx, level) {
+  const d = ensurePdbkState();
+  const rec = d.students[studentId];
+  if (!rec || !rec.aspek[idx]) return;
+  rec.aspek[idx].level = level;
+  d.updatedAt = todayISO();
+  saveState('Tingkat kemandirian aspek PDBK diperbarui');
+  render();
+}
+
+function setPdbkAspekDesc(studentId, idx, val) {
+  const d = ensurePdbkState();
+  const rec = d.students[studentId];
+  if (!rec || !rec.aspek[idx]) return;
+  rec.aspek[idx].deskripsi = String(val || '').trim();
+  d.updatedAt = todayISO();
+  saveState('Deskripsi aspek PDBK tersimpan');
+}
+
+function setPdbkMapelField(studentId, subId, field, val, rerender = false) {
+  const d = ensurePdbkState();
+  const rec = d.students[studentId];
+  if (!rec) return;
+  if (!rec.mapel) rec.mapel = {};
+  if (!rec.mapel[subId]) rec.mapel[subId] = { level: 'BM', deskripsi: '', saran: '' };
+  rec.mapel[subId][field] = String(val ?? '').trim();
+  d.updatedAt = todayISO();
+  saveState('Penilaian mapel PDBK tersimpan');
+  if (rerender) render();
+}
+
+function setPdbkNoteField(studentId, field, val) {
+  const d = ensurePdbkState();
+  const rec = d.students[studentId];
+  if (!rec) return;
+  rec[field] = String(val || '').trim();
+  d.updatedAt = todayISO();
+  saveState('Catatan wali kelas PDBK tersimpan');
+}
+
+function toggleStudentPdbkStatus(studentId) {
+  const d = ensurePdbkState();
+  if (d.students[studentId] && d.students[studentId].active !== false) {
+    delete d.students[studentId];
+    saveState('Siswa dikeluarkan dari daftar PDBK');
+  } else {
+    const info = findStudentWithClass(studentId);
+    if (!info) return;
+    d.students[studentId] = makeFreshPdbkRecord(info.st.name, info.cls.name);
+    ui.pdbkStudentId = studentId;
+    saveState(`💙 ${info.st.name} ditambahkan ke daftar PDBK`);
+  }
+  openManagePdbkModal();
+  render();
+}
+
+function openManagePdbkModal() {
+  const d = ensurePdbkState();
+  const rows = (state.classes || []).map(c => `
+    <div style="font-weight:800;font-size:12.5px;color:var(--primary);margin:10px 0 6px;">🏫 ${esc(c.name)}</div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:6px;">
+      ${(c.students || []).map((st, idx) => {
+        const isP = isPdbkStudent(st.id);
+        return `<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 9px;border-radius:8px;border:1px solid ${isP ? '#93c5fd' : 'var(--border)'};background:${isP ? '#eff6ff' : 'var(--surface-2)'};">
+          <span style="font-size:12px;font-weight:${isP ? '800' : '600'};">${idx+1}. ${esc(st.name)}</span>
+          <button type="button" class="btn ${isP ? 'btn-primary' : 'btn-outline'} btn-sm" style="padding:3px 7px;font-size:11px;" onclick="toggleStudentPdbkStatus('${st.id}')">${isP ? '💙 PDBK' : '+ Tandai'}</button>
+        </div>`;
+      }).join('')}
+    </div>`).join('');
+
+  openModal(`
+    <div class="modal-header" style="margin-bottom:10px;">
+      <div>
+        <h3 style="margin:0;">💙 Kelola Daftar Siswa PDBK (Pendidikan Inklusif)</h3>
+        <div style="font-size:12px;color:var(--muted);margin-top:2px;">Siswa yang ditandai PDBK akan memakai format laporan PPI khusus di Portal Guru &amp; Portal Orang Tua.</div>
+      </div>
+      <button type="button" class="btn btn-outline btn-sm" onclick="closeModal()">✕</button>
+    </div>
+    <div style="max-height:56vh;overflow-y:auto;margin-bottom:12px;">${rows}</div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;">
+      <button type="button" class="btn btn-primary btn-sm" onclick="closeModal(); syncPdbkToGithub()">☁️ Sinkron ke Portal Ortu</button>
+      <button type="button" class="btn btn-outline btn-sm" onclick="closeModal()">Tutup</button>
+    </div>
+  `, true);
+}
+
+async function syncPdbkToGithub() {
+  const d = ensurePdbkState();
+  d.updatedAt = todayISO();
+  const token = getParentGhToken();
+  const jsonText = JSON.stringify(d, null, 2) + '\n';
+
+  if (!token) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(jsonText).catch(() => {});
+    }
+    showToast('📋 Token GitHub belum dipasang — isi pdbk.json disalin! Buka Kontrol Portal Ortu untuk pasang token 1-klik.');
+    window.open(PDBK_GH_EDIT_URL, '_blank');
+    return false;
+  }
+  try {
+    const getResp = await fetch(PDBK_GH_API_URL + '?t=' + Date.now(), {
+      cache: 'no-store',
+      headers: { 'Accept': 'application/vnd.github+json', 'Authorization': 'Bearer ' + token }
+    });
+    let sha = undefined;
+    if (getResp.ok) {
+      const meta = await getResp.json();
+      sha = meta.sha;
+    }
+    const b64 = btoa(unescape(encodeURIComponent(jsonText)));
+    const body = { message: 'Update penilaian PDBK (PPI) dari Portal Guru', content: b64, branch: 'main' };
+    if (sha) body.sha = sha;
+    const putResp = await fetch(PDBK_GH_API_URL, {
+      method: 'PUT',
+      headers: { 'Accept': 'application/vnd.github+json', 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    if (putResp.ok) {
+      showToast('✅ Penilaian PDBK (PPI) berhasil disinkronkan langsung ke Portal Orang Tua!');
+      return true;
+    }
+    showToast('⚠️ Gagal sinkron pdbk.json ke GitHub (HTTP ' + putResp.status + ').');
+  } catch (err) {
+    showToast('⚠️ Gagal terhubung ke GitHub. Periksa koneksi internet.');
+  }
+  return false;
+}
+
+function printPdbkReport(studentId) {
+  const d = ensurePdbkState();
+  const rec = d.students[studentId];
+  const info = findStudentWithClass(studentId);
+  if (!rec || !info) return showToast('Data siswa PDBK tidak ditemukan');
+  const { st, cls } = info;
+  const p = state.profile || {};
+  const mapelMap = rec.mapel || {};
+  const orderedSubs = [
+    { id: 'pp', name: 'Pendidikan Pancasila' },
+    { id: 'bindo', name: 'Bahasa Indonesia' },
+    { id: 'mtk', name: 'Matematika' },
+    { id: 'ipas', name: 'IPAS' },
+    { id: 'seni', name: 'Seni & Budaya' },
+    { id: 'bing', name: 'Bahasa Inggris' },
+    { id: 'plbj', name: 'PLBJ / Mulok' },
+    { id: 'pai', name: 'Pendidikan Agama Islam' },
+    { id: 'pjok', name: 'PJOK' }
+  ];
+
+  const html = `<!DOCTYPE html><html lang="id"><head><meta charset="UTF-8"><title>Laporan PDBK (PPI) - ${esc(st.name)}</title>
+  <style>
+    @page { size: A4 portrait; margin: 12mm; }
+    body { font-family: 'Segoe UI', Arial, sans-serif; font-size: 11px; color: #0f172a; margin: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .kop { text-align: center; border-bottom: 2.5px solid #0f172a; padding-bottom: 6px; margin-bottom: 10px; }
+    .kop h2 { margin: 0; font-size: 14.5px; }
+    .kop p { margin: 2px 0 0; font-size: 10.5px; color: #475569; }
+    .meta { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 16px; background: #eff6ff; border: 1px solid #93c5fd; border-radius: 8px; padding: 8px 12px; margin-bottom: 10px; }
+    h3 { font-size: 12px; margin: 12px 0 6px; color: #1e3a8a; border-left: 4px solid #2563eb; padding-left: 8px; }
+    table { width: 100%; border-collapse: collapse; margin-bottom: 8px; }
+    th, td { border: 1px solid #cbd5e1; padding: 6px 7px; vertical-align: top; }
+    th { background: #1e3a8a; color: #fff; font-size: 10px; text-transform: uppercase; }
+    .lv { display: inline-block; padding: 2px 7px; border-radius: 999px; font-weight: 800; font-size: 10px; }
+    .note { background: #f0fdf4; border: 1px solid #86efac; border-radius: 8px; padding: 8px 10px; margin-top: 8px; line-height: 1.5; }
+    .ttd { display: flex; justify-content: space-between; margin-top: 22px; page-break-inside: avoid; }
+    .ttd-box { width: 210px; text-align: center; }
+  </style></head><body>
+    <div class="kop">
+      <h2>LAPORAN HASIL BELAJAR ADAPTIF PDBK (PROGRAM PEMBELAJARAN INDIVIDUAL)</h2>
+      <p>${esc(p.schoolName || 'SDN Lubang Buaya 01')} • Tahun Ajaran ${esc(p.academicYear || '2026/2027')} • Semester Ganjil</p>
+    </div>
+    <div class="meta">
+      <div><strong>Nama Peserta Didik:</strong> ${esc(st.name)}</div>
+      <div><strong>Kelas / NIS:</strong> ${esc(cls.name)} / ${esc(st.nisn || '-')}</div>
+      <div><strong>Program Layanan:</strong> ${esc(rec.program || 'PPI Pendidikan Inklusif SD')}</div>
+      <div><strong>Kriteria:</strong> M (Mandiri) • BM (Bimb. Minimal) • BP (Bimb. Penuh) • BB (Mulai Mengenal)</div>
+    </div>
+    <h3>A. Perkembangan Kemandirian &amp; Perilaku Adaptif</h3>
+    <table>
+      <thead><tr><th style="width:28%">Aspek Perkembangan</th><th style="width:18%">Tingkat Kemandirian</th><th>Deskripsi Perkembangan Individual</th></tr></thead>
+      <tbody>
+        ${(rec.aspek || []).map(a => {
+          const lv = PDBK_LEVELS[a.level] || PDBK_LEVELS.BM;
+          return `<tr><td><strong>${esc(a.nama)}</strong></td><td style="text-align:center"><span class="lv" style="background:${lv.bg};color:${lv.color};">${esc(lv.label)}</span></td><td>${esc(a.deskripsi || '-')}</td></tr>`;
+        }).join('')}
+      </tbody>
+    </table>
+    <h3>B. Capaian Mata Pelajaran Adaptif</h3>
+    <table>
+      <thead><tr><th style="width:22%">Mata Pelajaran</th><th style="width:16%">Kemandirian</th><th style="width:34%">Deskripsi Capaian Individual</th><th>Saran Pendampingan di Rumah</th></tr></thead>
+      <tbody>
+        ${orderedSubs.map(sub => {
+          const m = mapelMap[sub.id] || { level: 'BM', deskripsi: '-', saran: '-' };
+          const lv = PDBK_LEVELS[m.level] || PDBK_LEVELS.BM;
+          return `<tr><td><strong>${esc(sub.name)}</strong>${m.nilaiAdaptif ? '<br><span style="font-size:10px;color:#475569;">Nilai Adaptif: ' + esc(m.nilaiAdaptif) + '</span>' : ''}</td><td style="text-align:center"><span class="lv" style="background:${lv.bg};color:${lv.color};">${esc(lv.label)}</span></td><td>${esc(m.deskripsi || '-')}</td><td>${esc(m.saran || '-')}</td></tr>`;
+        }).join('')}
+      </tbody>
+    </table>
+    <div class="note">
+      <strong>Catatan Apresiasi Wali Kelas:</strong> ${esc(rec.catatanWali || '-')}<br>
+      <strong>Rekomendasi Pendampingan di Rumah:</strong> ${esc(rec.rekomendasiRumah || '-')}
+    </div>
+    <div class="ttd">
+      <div class="ttd-box">Mengetahui,<br>Orang Tua / Wali Murid<br><br><br><br>(.......................................)</div>
+      <div class="ttd-box">Jakarta Timur, ${formatDateID(todayISO())}<br>Wali ${esc(cls.name)}<br><br><br><br><strong>${esc(p.teacherName || 'Muhammad Razfy, S.Pd.')}</strong></div>
+    </div>
+    <script>window.onload=function(){ setTimeout(function(){ window.print(); }, 250); };<\/script>
+  </body></html>`;
+  const w = window.open('', '_blank', 'width=940,height=780');
+  if (!w) return showToast('Pop-up diblokir browser. Izinkan pop-up untuk mencetak laporan PDBK.');
+  w.document.open(); w.document.write(html); w.document.close();
+}
+
+function viewPdbk() {
+  const d = ensurePdbkState();
+  const pdbkIds = Object.keys(d.students || {}).filter(id => d.students[id] && d.students[id].active !== false);
+  const pdbkList = pdbkIds.map(id => {
+    const info = findStudentWithClass(id);
+    return info ? { id, st: info.st, cls: info.cls, rec: d.students[id] } : null;
+  }).filter(Boolean);
+
+  if (!pdbkList.length) {
+    return `<div class="card"><div class="empty-state">Belum ada siswa yang ditandai PDBK.<br><br><button class="btn btn-primary" onclick="openManagePdbkModal()">💙 Pilih Siswa PDBK</button></div></div>`;
+  }
+
+  let curItem = pdbkList.find(x => x.id === ui.pdbkStudentId) || pdbkList[0];
+  ui.pdbkStudentId = curItem.id;
+  const { id: sid, st, cls, rec } = curItem;
+  const mapelMap = rec.mapel || {};
+  const hasToken = !!getParentGhToken();
+
+  const orderedSubs = [
+    { id: 'pp', name: 'Pendidikan Pancasila', ico: '🛡️' },
+    { id: 'bindo', name: 'Bahasa Indonesia', ico: '📖' },
+    { id: 'mtk', name: 'Matematika', ico: '🔢' },
+    { id: 'ipas', name: 'IPAS', ico: '🌿' },
+    { id: 'seni', name: 'Seni & Budaya', ico: '🎨' },
+    { id: 'bing', name: 'Bahasa Inggris', ico: '🇬🇧' },
+    { id: 'plbj', name: 'PLBJ / Mulok', ico: '🎭' },
+    { id: 'pai', name: 'Pendidikan Agama Islam', ico: '🕌' },
+    { id: 'pjok', name: 'PJOK', ico: '⚽' }
+  ];
+
+  const levelBtnGroup = (curCode, onClickTpl, includeWait = false) => {
+    const keys = includeWait ? ['M', 'BM', 'BP', 'BB', 'WAIT'] : ['M', 'BM', 'BP', 'BB'];
+    return `<div style="display:flex;gap:4px;flex-wrap:wrap;">` + keys.map(k => {
+      const lv = PDBK_LEVELS[k];
+      const active = curCode === k;
+      return `<button type="button" style="border:1.5px solid ${active ? lv.color : '#cbd5e1'};background:${active ? lv.bg : '#fff'};color:${active ? lv.color : '#64748b'};font-weight:${active ? '900' : '700'};font-size:11px;padding:4px 8px;border-radius:999px;cursor:pointer;" onclick="${onClickTpl.replace('__LV__', k)}">${esc(lv.short)}</button>`;
+    }).join('') + '</div>';
+  };
+
+  return `
+    <div class="card">
+      <div style="border-radius:14px;padding:16px 18px;background:linear-gradient(135deg,#0f172a 0%,#1e3a8a 58%,#0284c7 100%);color:#fff;margin-bottom:14px;">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;">
+          <div>
+            <div style="font-size:11px;font-weight:800;letter-spacing:0.8px;text-transform:uppercase;opacity:0.85;">Program Pembelajaran Individual (PPI) • Pendidikan Inklusif SD</div>
+            <h2 style="margin:4px 0 2px;color:#fff;">💙 Penilaian Adaptif Siswa PDBK</h2>
+            <div style="font-size:12.5px;opacity:0.9;">Penilaian berbasis tingkat kemandirian &amp; deskripsi fungsional (tanpa label KKTP reguler / remedial).</div>
+          </div>
+          <div class="no-print" style="display:flex;gap:7px;flex-wrap:wrap;">
+            <button class="btn btn-outline btn-sm" style="background:rgba(255,255,255,0.16);color:#fff;border-color:rgba(255,255,255,0.3);" onclick="openManagePdbkModal()">⚙️ Kelola Siswa PDBK (${pdbkList.length})</button>
+            <button class="btn btn-outline btn-sm" style="background:rgba(255,255,255,0.16);color:#fff;border-color:rgba(255,255,255,0.3);" onclick="printPdbkReport('${sid}')">🖨️ Cetak Laporan PPI</button>
+            <button class="btn btn-success btn-sm" onclick="syncPdbkToGithub()">${hasToken ? '☁️ Sinkron 1-Klik ke Portal Ortu' : '📋 Sinkron ke GitHub (pdbk.json)'}</button>
+          </div>
+        </div>
+        <div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:12px;padding-top:10px;border-top:1px solid rgba(255,255,255,0.18);">
+          ${pdbkList.map(item => `
+            <button type="button" style="border:1.5px solid ${item.id===sid ? '#fff' : 'rgba(255,255,255,0.3)'};background:${item.id===sid ? '#fff' : 'rgba(255,255,255,0.12)'};color:${item.id===sid ? '#0f172a' : '#fff'};border-radius:999px;padding:6px 13px;font-size:12.5px;font-weight:800;cursor:pointer;" onclick="ui.pdbkStudentId='${item.id}'; render()">
+              💙 ${esc(item.st.name)} <span style="opacity:0.75;font-size:11px;">(${esc(item.cls.name)})</span>
+            </button>
+          `).join('')}
+        </div>
+      </div>
+
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:10px 12px;border-radius:10px;background:var(--surface-2);border:1px solid var(--border);margin-bottom:14px;font-size:12px;">
+        <strong>Kriteria Penilaian PDBK:</strong>
+        ${['M','BM','BP','BB'].map(k => { const lv = PDBK_LEVELS[k]; return `<span style="padding:3px 9px;border-radius:999px;background:${lv.bg};color:${lv.color};border:1px solid ${lv.border};font-weight:800;">${lv.code} = ${lv.label}</span>`; }).join('')}
+      </div>
+
+      <h3 style="margin:0 0 8px;">🌱 A. Aspek Perkembangan Kemandirian &amp; Perilaku Adaptif — ${esc(st.name)} (${esc(cls.name)})</h3>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:10px;margin-bottom:18px;">
+        ${(rec.aspek || []).map((a, idx) => `
+          <div style="border:1px solid var(--border);border-radius:12px;padding:12px;background:var(--surface);">
+            <div style="font-weight:800;font-size:13.5px;margin-bottom:6px;">${idx+1}. ${esc(a.nama)}</div>
+            <div style="margin-bottom:8px;">${levelBtnGroup(a.level, `setPdbkAspekLevel('${sid}',${idx},'__LV__')`, false)}</div>
+            <textarea rows="2" style="width:100%;font-size:12.5px;padding:7px 9px;border:1px solid var(--border);border-radius:8px;resize:vertical;" onchange="setPdbkAspekDesc('${sid}',${idx},this.value)">${esc(a.deskripsi || '')}</textarea>
+          </div>
+        `).join('')}
+      </div>
+
+      <h3 style="margin:0 0 8px;">📚 B. Penilaian 9 Mata Pelajaran Adaptif</h3>
+      <div class="table-wrap" style="margin-bottom:16px;">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:180px;">Mata Pelajaran</th>
+              <th style="width:240px;">Tingkat Kemandirian (1-Klik)</th>
+              <th style="width:90px;text-align:center;">Nilai Adaptif<br><span style="font-weight:500;font-size:10px;">(Opsional)</span></th>
+              <th>Deskripsi Capaian Individual &amp; Saran di Rumah</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${orderedSubs.map(sub => {
+              const m = mapelMap[sub.id] || { level: (sub.id==='pai'||sub.id==='pjok') ? 'WAIT' : 'BM', deskripsi: '', saran: '' };
+              return `<tr>
+                <td><strong>${sub.ico} ${esc(sub.name)}</strong></td>
+                <td>${levelBtnGroup(m.level, `setPdbkMapelField('${sid}','${sub.id}','level','__LV__',true)`, true)}</td>
+                <td style="text-align:center;">
+                  <input type="text" value="${esc(m.nilaiAdaptif || '')}" placeholder="-" style="width:64px;text-align:center;font-weight:700;padding:5px;border:1px solid var(--border);border-radius:7px;" onchange="setPdbkMapelField('${sid}','${sub.id}','nilaiAdaptif',this.value,false)" />
+                </td>
+                <td>
+                  <textarea rows="2" placeholder="Deskripsi perkembangan ananda..." style="width:100%;font-size:12px;padding:6px 8px;border:1px solid var(--border);border-radius:7px;margin-bottom:5px;" onchange="setPdbkMapelField('${sid}','${sub.id}','deskripsi',this.value,false)">${esc(m.deskripsi || '')}</textarea>
+                  <input type="text" value="${esc(m.saran || '')}" placeholder="Saran pendampingan ringan di rumah..." style="width:100%;font-size:11.5px;padding:5px 8px;border:1px solid #bbf7d0;background:#f0fdf4;border-radius:7px;" onchange="setPdbkMapelField('${sid}','${sub.id}','saran',this.value,false)" />
+                </td>
+              </tr>`;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+
+      <h3 style="margin:0 0 8px;">💌 C. Catatan Apresiasi &amp; Rekomendasi Wali Kelas</h3>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:10px;">
+        <div>
+          <label style="font-size:12px;font-weight:800;display:block;margin-bottom:4px;">Catatan Apresiasi Wali Kelas (Pak Razfy):</label>
+          <textarea rows="3" style="width:100%;font-size:12.5px;padding:8px 10px;border:1px solid var(--border);border-radius:9px;" onchange="setPdbkNoteField('${sid}','catatanWali',this.value)">${esc(rec.catatanWali || '')}</textarea>
+        </div>
+        <div>
+          <label style="font-size:12px;font-weight:800;display:block;margin-bottom:4px;">Rekomendasi Pendampingan di Rumah:</label>
+          <textarea rows="3" style="width:100%;font-size:12.5px;padding:8px 10px;border:1px solid #bbf7d0;background:#f0fdf4;border-radius:9px;" onchange="setPdbkNoteField('${sid}','rekomendasiRumah',this.value)">${esc(rec.rekomendasiRumah || '')}</textarea>
+        </div>
+      </div>
+    </div>
+  `;
 }
 
 render();
