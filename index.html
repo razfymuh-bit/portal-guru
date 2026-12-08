@@ -7207,7 +7207,7 @@ function setAllPsasParentLocks(lockAll, clsIdOverride = null) {
   state.psasParentLocks[cls.id] = {};
   if (lockAll) {
     state.subjects.forEach(s => {
-      if (PSAS_DEFAULT_BANKS[s.id] || state.psasBanks[s.id]) {
+      if (PSAS_DEFAULT_BANKS[s.id] || state.psasBanks[s.id] || s.id === 'pai' || s.id === 'pjok') {
         state.psasParentLocks[cls.id][s.id] = true;
       }
     });
@@ -7272,7 +7272,7 @@ function openPsasParentPortalModal(clsIdOverride) {
   PARENT_MODAL_CLASS_ID = activeCls.id;
 
   const lockMap = state.psasParentLocks[activeCls.id] || {};
-  const psasSubs = state.subjects.filter(s => !!(state.psasBanks[s.id] && state.psasBanks[s.id].questions?.length));
+  const psasSubs = state.subjects.filter(s => !!(state.psasBanks[s.id] && state.psasBanks[s.id].questions?.length) || s.id === 'pai' || s.id === 'pjok');
   const hiddenCount = psasSubs.filter(s => !!lockMap[s.id]).length;
   const visibleCount = psasSubs.length - hiddenCount;
   const smartUrl = getPsasParentSmartUrl();
