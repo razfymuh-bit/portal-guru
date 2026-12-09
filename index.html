@@ -6715,6 +6715,10 @@ const PSAS_SUBJECT_COLORS = {
 function ensurePsasFields(st) {
   if (!st.psasBanks) st.psasBanks = {};
   if (!st.psasParentLocks || typeof st.psasParentLocks !== 'object') st.psasParentLocks = {};
+  if (st.sasOverrideCleanTag !== 'clean_v2') {
+    (st.classes || []).forEach(c => { c.sasManualOverrides = {}; });
+    st.sasOverrideCleanTag = 'clean_v2';
+  }
   if (st.psasLockInit !== 'v1_pjok_lock') {
     if (!st.psasParentLocks.kelas_3a) st.psasParentLocks.kelas_3a = {};
     if (!st.psasParentLocks.kelas_3b) st.psasParentLocks.kelas_3b = {};
@@ -7357,7 +7361,7 @@ function buildParentScoresPayload() {
   });
 
   return {
-    version: 1,
+    version: 2,
     updatedAt: new Date().toISOString(),
     psas: psasOut,
     sasOverrides: sasOut,
@@ -7528,7 +7532,7 @@ async function pullPsasScoresFromServer() {
       });
     });
   }
-  if (data.sasOverrides && typeof data.sasOverrides === 'object') {
+  if (Number(data.version) >= 2 && data.sasOverrides && typeof data.sasOverrides === 'object') {
     (state.classes || []).forEach(cls => {
       const cSas = data.sasOverrides[cls.id];
       if (!cSas) return;
