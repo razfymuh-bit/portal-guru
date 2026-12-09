@@ -7068,6 +7068,7 @@ function saveParentGhToken() {
   showToast('🟢 Token GitHub disimpan di browser ini — menyinkronkan pengaturan sekarang...');
   openPsasParentPortalModal(PARENT_MODAL_CLASS_ID);
   syncPsasParentLocksToServer('🟢 Terhubung ke GitHub');
+  setTimeout(() => { syncPsasScoresToServer(false); }, 900);
 }
 
 function clearParentGhToken() {
@@ -7255,7 +7256,9 @@ let _scoresSyncInFlight = false;
 let _scoresSyncPending = false;
 let _scoresSyncStatus = 'idle'; // 'idle' | 'pending' | 'syncing' | 'synced' | 'error'
 
+let _lastNoTokenToastAt = 0;
 function getScoresSyncBtnLabel() {
+  if (!getParentGhToken()) return '🔑 Hubungkan Token (Sinkron Ortu)';
   if (_scoresSyncStatus === 'syncing') return '⏳ Menyinkronkan Nilai…';
   if (_scoresSyncStatus === 'pending') return '☁️ Mengirim Nilai…';
   if (_scoresSyncStatus === 'synced') return '✅ Nilai Tersinkron Ortu';
@@ -7347,6 +7350,27 @@ function buildParentScoresPayload() {
         });
       });
     }
+    // Also detect any SAS grade in Buku Nilai edited directly that differs from computed PSAS score (e.g., edited before sync feature or PAI)
+    if (cls.grades && typeof cls.grades === 'object') {
+      Object.keys(cls.grades).forEach(subId => {
+        const gMap = cls.grades[subId] || {};
+        const model = computePsasModel(cls, subId);
+        const psasById = {};
+        (model.students || []).forEach(s => { psasById[s.id] = s.nilai; });
+        Object.keys(gMap).forEach(sid => {
+          const rawSas = gMap[sid] && gMap[sid].sas;
+          if (rawSas === '' || rawSas === null || rawSas === undefined || isNaN(Number(rawSas))) return;
+          const sasNum = Math.round(Number(rawSas) * 10) / 10;
+          const psasVal = psasById[sid];
+          const differsFromPsas = (psasVal === null || psasVal === undefined) || (Math.abs(Math.round(psasVal) - sasNum) >= 1 && Math.abs(psasVal - sasNum) >= 0.6);
+          if (differsFromPsas) {
+            if (!sasOut[cid]) sasOut[cid] = {};
+            if (!sasOut[cid][subId]) sasOut[cid][subId] = {};
+            if (sasOut[cid][subId][sid] === undefined) sasOut[cid][subId][sid] = sasNum;
+          }
+        });
+      });
+    }
   });
 
   return {
@@ -7361,6 +7385,11 @@ function buildParentScoresPayload() {
 function scheduleSyncPsasScoresToServer() {
   if (!getParentGhToken()) {
     _scoresSyncStatus = 'idle';
+    const now = Date.now();
+    if (now - _lastNoTokenToastAt > 12000) {
+      _lastNoTokenToastAt = now;
+      showToast('⚠️ Tersimpan di perangkat ini saja. Hubungkan Token GitHub (1x) di Kontrol Portal Ortu agar otomatis berubah di HP Orang Tua!');
+    }
     return;
   }
   _scoresSyncStatus = 'pending';
@@ -7427,7 +7456,12 @@ async function syncPsasScoresToServer(manual = false) {
     });
     if (putResp.ok) {
       _scoresSyncStatus = 'synced';
-      showToast('☁️ ✅ Nilai otomatis tersinkron & langsung aktif di Portal Orang Tua!');
+      let cnt = 0;
+      Object.values(payload.psas || {}).forEach(c => Object.values(c || {}).forEach(s => { cnt += Object.keys(s.scores || {}).length; }));
+      Object.values(payload.sasOverrides || {}).forEach(c => Object.values(c || {}).forEach(s => { cnt += Object.keys(s || {}).length; }));
+      showToast(cnt > 0
+        ? `☁️ ✅ ${cnt} perubahan nilai tersinkron & langsung aktif di Portal Orang Tua!`
+        : '☁️ ✅ Portal Guru & Portal Orang Tua sudah sinkron (tidak ada perbedaan nilai).');
       if (ui.page === 'psas' || ui.page === 'nilai') render();
       return true;
     }
@@ -9451,7 +9485,9 @@ function applyRapidStringAnswers(subId, studentId, rawStr, advanceNext = false) 
   });
 
   if (applied > 0) {
+    clearSasManualOverride(cls, subId, studentId);
     saveState(`⚡ ${applied} nomor terkoreksi instan (${benar} benar)!`);
+    scheduleSyncPsasScoresToServer();
   }
   if (advanceNext) {
     const idx = cls.students.findIndex(s => s.id === studentId);
@@ -9508,7 +9544,9 @@ function psasMarkPgCorrectInline(subId, studentId) {
       cnt++;
     }
   });
+  clearSasManualOverride(cls, subId, studentId);
   saveState(`✓ ${cnt} soal Pilihan Ganda diisi benar — tinggal ubah yang salah`);
+  scheduleSyncPsasScoresToServer();
   render();
 }
 
@@ -9550,7 +9588,9 @@ function handleMatrixCellInput(subId, studentId, qno, el) {
     rec.scores[studentId][qk] = Math.max(0, Math.min(mx, parseInt(raw, 10)));
   }
 
+  clearSasManualOverride(cls, subId, studentId);
   saveState();
+  scheduleSyncPsasScoresToServer();
   // Update cell style & row nilai LIVE without losing focus!
   const sc = rec.scores[studentId][qk];
   el.classList.remove('ok', 'part', 'no');
@@ -11531,6 +11571,7 @@ function processPsasBulkAnswers(subId) {
 
   if (!matchedStudents) return showToast('Tidak ada baris siswa yang cocok. Pastikan kolom Absen/Nama sesuai.');
   saveState(`${matchedStudents} siswa berhasil dikoreksi otomatis dari CSV/Excel!`);
+  scheduleSyncPsasScoresToServer();
   closeModal();
   render();
 }
@@ -13055,7 +13096,10 @@ function moveLjsResultToStudent(subId, fromId, toId) {
   delete rec.itemNotes[fromId];
   delete rec.notes[fromId];
   ljsSession.studentId = toId;
+  clearSasManualOverride(cls, subId, toId);
+  clearSasManualOverride(cls, subId, fromId);
   saveState(`Hasil koreksi LJS dipindahkan ke ${targetSt.name}!`);
+  scheduleSyncPsasScoresToServer();
   render();
 }
 
