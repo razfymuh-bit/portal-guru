@@ -7353,27 +7353,7 @@ function buildParentScoresPayload() {
         });
       });
     }
-    // Also detect any SAS grade in Buku Nilai edited directly that differs from computed PSAS score (e.g., edited before sync feature or PAI)
-    if (cls.grades && typeof cls.grades === 'object') {
-      Object.keys(cls.grades).forEach(subId => {
-        const gMap = cls.grades[subId] || {};
-        const model = computePsasModel(cls, subId);
-        const psasById = {};
-        (model.students || []).forEach(s => { psasById[s.id] = s.nilai; });
-        Object.keys(gMap).forEach(sid => {
-          const rawSas = gMap[sid] && gMap[sid].sas;
-          if (rawSas === '' || rawSas === null || rawSas === undefined || isNaN(Number(rawSas))) return;
-          const sasNum = Math.round(Number(rawSas) * 10) / 10;
-          const psasVal = psasById[sid];
-          const differsFromPsas = (psasVal === null || psasVal === undefined) || (Math.abs(Math.round(psasVal) - sasNum) >= 1 && Math.abs(psasVal - sasNum) >= 0.6);
-          if (differsFromPsas) {
-            if (!sasOut[cid]) sasOut[cid] = {};
-            if (!sasOut[cid][subId]) sasOut[cid][subId] = {};
-            if (sasOut[cid][subId][sid] === undefined) sasOut[cid][subId][sid] = sasNum;
-          }
-        });
-      });
-    }
+
   });
 
   return {
