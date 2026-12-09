@@ -7181,6 +7181,9 @@ async function pullPsasParentLocksFromServer() {
       state.psasParentLocks[cid] = obj;
     }
   });
+  if (data.hideAnalisisKeys && typeof data.hideAnalisisKeys === 'object') {
+    cfg.hideAnalisisKeys = data.hideAnalisisKeys;
+  }
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
   if (ui.page === 'psas') render();
 }
@@ -7581,7 +7584,8 @@ function getPsasParentLockPayload() {
     closedMessage: cfg.closedMessage || '',
     showSoal: cfg.showSoal !== false,
     showAnalisis: cfg.showAnalisis !== false,
-    showKeys: cfg.showKeys !== false
+    showKeys: cfg.showKeys !== false,
+    hideAnalisisKeys: (cfg.hideAnalisisKeys && typeof cfg.hideAnalisisKeys === 'object') ? cfg.hideAnalisisKeys : { '3a_28': ['mtk'], '3b_09': ['mtk'], '3b_14': ['mtk'] }
   };
   (state.classes || []).forEach(c => {
     const map = state.psasParentLocks[c.id] || {};
