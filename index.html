@@ -2380,24 +2380,11 @@ function calcGradeDetail(g = {}, cfg = null) {
   const sasRaw = g ? parseFloat(g.sas) : NaN;
   const sas = isNaN(sasRaw) ? null : sasRaw;
 
-  const wSlm = Number(conf.wSlm) || 0;
-  const wSas = Number(conf.wSas) || 0;
-
-  const slmPct = slmAvg !== null ? Math.round((slmAvg * (wSlm / 100)) * 10) / 10 : null;
-  const sasPct = sas !== null ? Math.round((sas * (wSas / 100)) * 10) / 10 : null;
-
-  let num = 0, den = 0;
-  if (slmAvg !== null && wSlm > 0) { num += slmAvg * wSlm; den += wSlm; }
-  if (sas !== null && wSas > 0)    { num += sas * wSas;    den += wSas; }
-
-  let rawFinal = null;
-  if (den > 0) {
-    rawFinal = Math.round((num / den) * 10) / 10;
-  } else {
-    const fallback = [slmAvg, sas].filter(v => v !== null);
-    if (fallback.length) rawFinal = Math.round((fallback.reduce((a, b) => a + b, 0) / fallback.length) * 10) / 10;
-  }
-  return { slmAvg, sas, slmPct, sasPct, rawFinal, final: rawFinal };
+  const parts = [slmAvg, sas].filter(v => v !== null);
+  const rawFinal = parts.length
+    ? Math.round((parts.reduce((a, b) => a + b, 0) / parts.length) * 10) / 10
+    : null;
+  return { slmAvg, sas, rawFinal, final: rawFinal };
 }
 
 function computeKatrolBounds(cls, subId) {
@@ -3423,14 +3410,14 @@ function viewNilai() {
       const n = parseFloat(v);
       return n >= 85 ? 'sc-hi' : (n >= kktp ? 'sc-ok' : 'sc-lo');
     };
-    const totalCols = 2 + slmFields.length + 1 + 1 + 2 + (katOn ? 1 : 0) + 2;
+    const totalCols = 2 + slmFields.length + 1 + 1 + (katOn ? 1 : 0) + 2;
 
     return `
       <div class="gn-hero no-print">
         <div class="gn-hero-top">
           <div>
             <h2>📚 Buku Nilai — ${esc(subj ? subj.name : 'Mata Pelajaran')} (${esc(cls.name)})</h2>
-            <p>KKTP: <strong>${kktp}</strong> • SLM 1–${cfg.slmCount} + Rata-rata SLM • Bobot: <strong>SLM ${cfg.wSlm}%</strong> + <strong>SAS ${cfg.wSas}%</strong>${katOn ? ` • <span style="background:#16a34a;padding:2px 8px;border-radius:999px;font-weight:800;">⚖️ Katrol Aktif (${cfg.katrol.minTarget}–${cfg.katrol.maxTarget})</span>` : ''}</p>
+            <p>KKTP: <strong>${kktp}</strong> • SLM 1–${cfg.slmCount} + Rata-rata SLM &amp; SAS (Nilai Akhir = Rata-rata SLM &amp; SAS)${katOn ? ` • <span style="background:#16a34a;padding:2px 8px;border-radius:999px;font-weight:800;">⚖️ Katrol Aktif (${cfg.katrol.minTarget}–${cfg.katrol.maxTarget})</span>` : ''}</p>
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
             ${state.classes.map(c => `<button class="psas-hero-btn ${c.id===cls.id?'primary':''}" onclick="switchClass('${c.id}')">${esc(c.name)}</button>`).join('')}
@@ -3459,15 +3446,6 @@ function viewNilai() {
             <span>📑 Kolom SLM (1–${cfg.slmCount}):</span>
             <button type="button" class="btn btn-primary btn-sm" onclick="addSlmColumn('${ui.gradeSubject}')">➕ Tambah SLM ${cfg.slmCount + 1}</button>
             ${cfg.slmCount > 4 ? `<button type="button" class="btn btn-outline btn-sm" onclick="removeSlmColumn('${ui.gradeSubject}')">➖ Kurangi SLM</button>` : ''}
-          </div>
-          <div class="gn-w-group">
-            <span>⚖️ Persentase Nilai:</span>
-            <span class="gn-w-pill">SLM <input type="number" min="0" max="100" value="${cfg.wSlm}" onchange="setGradeWeight('${ui.gradeSubject}','wSlm',this.value)" />%</span>
-            <span class="gn-w-pill">SAS <input type="number" min="0" max="100" value="${cfg.wSas}" onchange="setGradeWeight('${ui.gradeSubject}','wSas',this.value)" />%</span>
-            <span class="badge ${totalWeight===100?'badge-green':'badge-amber'}">Total ${totalWeight}%${totalWeight===100?' ✓':' (sebaiknya 100%)'}</span>
-            <button type="button" class="btn btn-outline btn-sm" style="padding:3px 7px;font-size:11px;" onclick="applyGradeWeightPreset('${ui.gradeSubject}',60,40)">60/40</button>
-            <button type="button" class="btn btn-outline btn-sm" style="padding:3px 7px;font-size:11px;" onclick="applyGradeWeightPreset('${ui.gradeSubject}',50,50)">50/50</button>
-            <button type="button" class="btn btn-outline btn-sm" style="padding:3px 7px;font-size:11px;" onclick="applyGradeWeightPreset('${ui.gradeSubject}',70,30)">70/30</button>
           </div>
         </div>
 
@@ -3499,7 +3477,6 @@ function viewNilai() {
                 <th rowspan="2" class="th-name" style="min-width:195px;">Nama Peserta Didik</th>
                 <th colspan="${slmFields.length + 1}" class="th-grp-slm">Sumatif Lingkup Materi (SLM 1–${cfg.slmCount})</th>
                 <th rowspan="2" class="th-grp-sum" style="width:68px;">SAS</th>
-                <th colspan="2" class="th-grp-pct">Persentase Nilai (%)</th>
                 ${katOn ? `<th rowspan="2" style="width:74px;background:#f8fafc;color:#475569;">Murni</th>` : ''}
                 <th rowspan="2" style="width:94px;">${katOn ? 'Nilai Katrol' : 'Nilai Akhir'}</th>
                 <th rowspan="2" style="min-width:132px;">Predikat &amp; KKTP (${kktp})</th>
@@ -3507,8 +3484,6 @@ function viewNilai() {
               <tr>
                 ${slmFields.map((f, i) => `<th class="th-grp-slm" style="width:62px;">SLM ${i + 1}</th>`).join('')}
                 <th class="th-grp-avg" style="width:68px;">Rata² SLM</th>
-                <th class="th-grp-pct" style="width:70px;">SLM (${cfg.wSlm}%)</th>
-                <th class="th-grp-pct" style="width:70px;">SAS (${cfg.wSas}%)</th>
               </tr>
             </thead>
             <tbody>
@@ -3534,8 +3509,6 @@ function viewNilai() {
                     <input class="gn-inp ${scoreCls(sasVal)} no-print" type="number" min="0" max="100" value="${sasVal}" placeholder="-" onchange="setGrade('${st.id}','sas', this.value)" />
                     <span style="display:none;" class="print-only-val">${sasVal !== '' ? sasVal : '-'}</span>
                   </td>
-                  <td class="td-pct-val">${det.slmPct !== null ? det.slmPct.toFixed(1) : '-'}</td>
-                  <td class="td-pct-val">${det.sasPct !== null ? det.sasPct.toFixed(1) : '-'}</td>
                   ${katOn ? `<td style="text-align:center;color:var(--muted);font-weight:700;">${rawFinal !== null ? rawFinal.toFixed(1) : '-'}</td>` : ''}
                   <td style="text-align:center;">
                     <div class="gn-final-box">
@@ -3555,8 +3528,6 @@ function viewNilai() {
                 ${slmFields.map(f => `<td>${colAvg(f)}</td>`).join('')}
                 <td style="color:#0369a1;">${detAvg('slmAvg')}</td>
                 <td>${colAvg('sas')}</td>
-                <td style="color:#047857;">${detAvg('slmPct')}</td>
-                <td style="color:#047857;">${detAvg('sasPct')}</td>
                 ${katOn ? `<td style="color:var(--muted);">${rawMean !== null ? rawMean.toFixed(1) : '-'}</td>` : ''}
                 <td style="color:var(--primary);font-size:14px;">${classMean !== null ? classMean.toFixed(1) : '-'}</td>
                 <td>${graded.length ? Math.round((tuntasCnt/graded.length)*100) + '% Tuntas' : '-'}</td>
@@ -4732,15 +4703,13 @@ function exportSubjectGradesCSV() {
   const cfg = getGradeCfg(cls, ui.gradeSubject);
   const slmFields = getSlmFields(cfg.slmCount);
   const kktp = Number(subj.kktp) || 70;
-  const wSlm = Number(cfg.wSlm) || 0;
-  const wSas = Number(cfg.wSas) || 0;
   const katOn = !!(cfg.katrol && cfg.katrol.active);
   const katMin = katOn ? (Number(cfg.katrol.minTarget) || 70) : 70;
   const katMax = katOn ? (Number(cfg.katrol.maxTarget) || 98) : 98;
   const katNoDrop = katOn ? (cfg.katrol.noDrop !== false) : true;
   const bounds = katOn ? computeKatrolBounds(cls, ui.gradeSubject) : null;
 
-  // Column map (1-based)
+  // Column map (1-based) — tanpa kolom Persentase Nilai
   const nSlm = slmFields.length;
   const cNo = 1;
   const cNama = 2;
@@ -4748,10 +4717,8 @@ function exportSubjectGradesCSV() {
   const cSlmEnd = 2 + nSlm;
   const cSlmAvg = cSlmEnd + 1;
   const cSas = cSlmAvg + 1;
-  const cSlmPct = cSas + 1;
-  const cSasPct = cSlmPct + 1;
-  const cRaw = katOn ? (cSasPct + 1) : null;
-  const cFinal = katOn ? (cRaw + 1) : (cSasPct + 1);
+  const cRaw = katOn ? (cSas + 1) : null;
+  const cFinal = katOn ? (cRaw + 1) : (cSas + 1);
   const cPred = cFinal + 1;
   const cStatus = cPred + 1;
   const totalCols = cStatus;
@@ -4764,9 +4731,9 @@ function exportSubjectGradesCSV() {
   const colWidths = [
     5.5, 30,
     ...slmFields.map(() => 8.5),
-    10.5, 8.5, 10.5, 10.5,
+    10.5, 9,
     ...(katOn ? [9.5] : []),
-    12, 10, 17
+    12.5, 10, 17
   ];
 
   const merges = [
@@ -4777,7 +4744,6 @@ function exportSubjectGradesCSV() {
     `${L(cNama)}6:${L(cNama)}7`,
     `${L(cSlmStart)}6:${L(cSlmAvg)}6`,
     `${L(cSas)}6:${L(cSas)}7`,
-    `${L(cSlmPct)}6:${L(cSasPct)}6`,
     ...(katOn ? [`${L(cRaw)}6:${L(cRaw)}7`] : []),
     `${L(cFinal)}6:${L(cFinal)}7`,
     `${L(cPred)}6:${L(cPred)}7`,
@@ -4801,21 +4767,17 @@ function exportSubjectGradesCSV() {
   // Row 3: Spacer
   rows.push({ ht: 8, cells: [] });
 
-  // Row 4: Editable Formula Parameters (KKTP = D4, Bobot SLM = F4, Bobot SAS = H4, Katrol Min = J4, Katrol Maks = L4)
+  // Row 4: Editable Formula Parameters (KKTP = D4, Katrol Min = F4, Katrol Maks = H4)
   const r4 = makeBlankRow(totalCols);
   r4[0] = { v: 'Pengaturan Rumus (Bisa Diedit):', s: 3 };
   r4[1] = { v: '', s: 3 };
   r4[2] = { v: 'KKTP', s: 3 };
   r4[3] = { v: kktp, s: 4 };
-  r4[4] = { v: 'SLM (%)', s: 3 };
-  r4[5] = { v: wSlm, s: 4 };
-  r4[6] = { v: 'SAS (%)', s: 3 };
-  r4[7] = { v: wSas, s: 4 };
   if (katOn) {
-    r4[8] = { v: 'Katrol Min', s: 3 };
-    r4[9] = { v: katMin, s: 4 };
-    r4[10] = { v: 'Katrol Maks', s: 3 };
-    r4[11] = { v: katMax, s: 4 };
+    r4[4] = { v: 'Katrol Min', s: 3 };
+    r4[5] = { v: katMin, s: 4 };
+    r4[6] = { v: 'Katrol Maks', s: 3 };
+    r4[7] = { v: katMax, s: 4 };
   }
   rows.push({ ht: 22, cells: r4 });
 
@@ -4828,8 +4790,6 @@ function exportSubjectGradesCSV() {
   r6[cNama - 1] = { v: 'Nama Peserta Didik', s: 5 };
   for (let c = cSlmStart; c <= cSlmAvg; c++) r6[c - 1] = { v: c === cSlmStart ? `Sumatif Lingkup Materi (SLM 1–${nSlm})` : '', s: 6 };
   r6[cSas - 1] = { v: 'SAS', s: 8 };
-  r6[cSlmPct - 1] = { v: 'Persentase Nilai (%)', s: 9 };
-  r6[cSasPct - 1] = { v: '', s: 9 };
   if (katOn) r6[cRaw - 1] = { v: 'Murni', s: 10 };
   r6[cFinal - 1] = { v: katOn ? 'Nilai Katrol' : 'Nilai Akhir', s: 11 };
   r6[cPred - 1] = { v: 'Predikat', s: 5 };
@@ -4843,8 +4803,6 @@ function exportSubjectGradesCSV() {
   slmFields.forEach((_, idx) => { r7[cSlmStart - 1 + idx] = { v: `SLM ${idx + 1}`, s: 6 }; });
   r7[cSlmAvg - 1] = { v: 'Rata² SLM', s: 7 };
   r7[cSas - 1] = { v: '', s: 8 };
-  r7[cSlmPct - 1] = { f: `"SLM ("&F4&"%)"`, v: `SLM (${wSlm}%)`, t: 'str', s: 9 };
-  r7[cSasPct - 1] = { f: `"SAS ("&H4&"%)"`, v: `SAS (${wSas}%)`, t: 'str', s: 9 };
   if (katOn) r7[cRaw - 1] = { v: '', s: 10 };
   r7[cFinal - 1] = { v: '', s: 11 };
   r7[cPred - 1] = { v: '', s: 5 };
@@ -4895,27 +4853,14 @@ function exportSubjectGradesCSV() {
     const sasNum = (g.sas !== '' && g.sas !== undefined && g.sas !== null && !isNaN(Number(g.sas))) ? Number(g.sas) : '';
     row[cSas - 1] = { v: sasNum, s: 15 };
 
-    // SLM (%) & SAS (%) formulas referencing $F$4 and $H$4
-    row[cSlmPct - 1] = {
-      f: `IF(${slmAvgL}${rNum}="","",ROUND(${slmAvgL}${rNum}*($F$4/100),1))`,
-      v: det.slmPct !== null ? det.slmPct : '',
-      s: 17
-    };
-    row[cSasPct - 1] = {
-      f: `IF(${sasL}${rNum}="","",ROUND(${sasL}${rNum}*($H$4/100),1))`,
-      v: det.sasPct !== null ? det.sasPct : '',
-      s: 17
-    };
-
-    // Raw Final weighted formula matching calcGradeDetail
-    const rawFormula = `IF(AND(${slmAvgL}${rNum}="",${sasL}${rNum}=""),"",ROUND((IF(${slmAvgL}${rNum}="",0,${slmAvgL}${rNum}*$F$4)+IF(${sasL}${rNum}="",0,${sasL}${rNum}*$H$4))/(IF(${slmAvgL}${rNum}="",0,$F$4)+IF(${sasL}${rNum}="",0,$H$4)),1))`;
-
+    // Raw Final = Rata-rata dari Rata² SLM & SAS (tanpa persentase)
+    const rawFormula = `IF(COUNT(${slmAvgL}${rNum},${sasL}${rNum})=0,"",ROUND(AVERAGE(${slmAvgL}${rNum},${sasL}${rNum}),1))`;
     const finStyle = fin === null ? 22 : (fin >= 85 ? 19 : (fin >= kktp ? 20 : 21));
 
     if (katOn) {
       row[cRaw - 1] = { f: rawFormula, v: det.rawFinal !== null ? det.rawFinal : '', s: 18 };
       const rawRng = `$${rawL}$${firstDataRow}:$${rawL}$${lastDataRow}`;
-      const scaledExpr = `IF(MAX(${rawRng})<=MIN(${rawRng}),MAX(${rawL}${rNum},$J$4),$J$4+(${rawL}${rNum}-MIN(${rawRng}))/(MAX(${rawRng})-MIN(${rawRng}))*($L$4-$J$4))`;
+      const scaledExpr = `IF(MAX(${rawRng})<=MIN(${rawRng}),MAX(${rawL}${rNum},$F$4),$F$4+(${rawL}${rNum}-MIN(${rawRng}))/(MAX(${rawRng})-MIN(${rawRng}))*($H$4-$F$4))`;
       const katFormula = katNoDrop
         ? `IF(${rawL}${rNum}="","",ROUND(MIN(100,MAX(${rawL}${rNum},${scaledExpr})),1))`
         : `IF(${rawL}${rNum}="","",ROUND(MIN(100,MAX(0,${scaledExpr})),1))`;
@@ -5037,7 +4982,6 @@ function exportSubjectGradesCSV() {
   );
   showToast(`✅ Excel Buku Nilai ${subj.name} (${cls.name}) beserta rumus live berhasil diunduh!`);
 }
-
 function exportLegerCSV() {
   const cls = curClass();
   const subs = state.subjects || [];
