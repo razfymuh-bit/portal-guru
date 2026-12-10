@@ -3465,7 +3465,8 @@ function viewNilai() {
           <button class="btn ${katOn ? 'btn-success' : 'btn-amber'} btn-sm" onclick="openKatrolModal('${ui.gradeSubject}')">${katOn ? `⚖️ Katrol Aktif (${cfg.katrol.minTarget}–${cfg.katrol.maxTarget})` : '⚖️ Katrol Nilai Adil'}</button>
           ${hasPsasForSub ? `<button class="btn btn-outline btn-sm" onclick="syncPsasSubjectToGradebook('${ui.gradeSubject}')">🔄 Tarik SAS dari PSAS</button>` : ''}
           <button class="btn btn-success btn-sm" onclick="syncPsasScoresToServer(true)" title="Kirim semua perubahan nilai PSAS/SAS ke Portal Orang Tua sekarang juga">${getScoresSyncBtnLabel()}</button>
-          <button class="btn btn-outline btn-sm" onclick="exportSubjectGradesCSV()" title="Unduh Buku Nilai format Excel (.xlsx) sesuai tampilan portal lengkap dengan rumus aktif">📥 Excel (.xlsx)</button>
+          <button class="btn btn-outline btn-sm" onclick="exportSubjectGradesCSV()" title="Unduh Buku Nilai mapel ini format Excel (.xlsx) lengkap dengan rumus aktif">📥 Excel Mapel Ini</button>
+          <button class="btn btn-primary btn-sm" style="background:#0f766e;border-color:#0f766e;" onclick="exportAllSubjectsExcel()" title="Unduh 1 file Excel berisi Leger Nilai + semua mapel sekaligus (rumus terhubung otomatis antar-sheet)">📚 Excel Semua Mapel</button>
           <button class="btn btn-primary btn-sm" onclick="window.print()">🖨️ Cetak</button>
         </div>
 
@@ -3602,7 +3603,8 @@ function viewNilai() {
             <option value="absen" ${lSort==='absen'?'selected':''}>Urut: No. Absen</option>
             <option value="rank" ${lSort==='rank'?'selected':''}>Urut: Peringkat (1 → 32)</option>
           </select>
-          <button class="btn btn-outline btn-sm" onclick="exportLegerCSV()" title="Unduh Leger Nilai format Excel (.xlsx) lengkap dengan rumus Jumlah, Rata-rata & Peringkat">📥 Export Leger (Excel)</button>
+          <button class="btn btn-outline btn-sm" onclick="exportLegerCSV()" title="Unduh Leger Nilai saja dalam format Excel (.xlsx)">📥 Leger Saja (.xlsx)</button>
+          <button class="btn btn-primary btn-sm" style="background:#0f766e;border-color:#0f766e;" onclick="exportAllSubjectsExcel()" title="Unduh 1 file Excel berisi Leger Nilai + semua mapel sekaligus (rumus terhubung otomatis antar-sheet)">📚 Excel Semua Mapel</button>
           <button class="btn btn-primary btn-sm" onclick="window.print()">🖨️ Cetak Leger</button>
         </div>
         <div class="table-wrap">
@@ -4513,104 +4515,7 @@ function xlsxBuildZip(entries) {
   return out;
 }
 
-function buildStyledXlsx({ sheetName, colWidths, rows, merges, freezeRow = 0, landscape = true }) {
-  const safeName = String(sheetName || 'Buku Nilai').replace(/[\\/?*\[\]:]/g, ' ').trim().slice(0, 31) || 'Sheet1';
-  const fontsXml = [
-    '<font><sz val="10"/><color rgb="FF0F172A"/><name val="Calibri"/></font>',                      // 0 normal
-    '<font><b/><sz val="13"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>',                   // 1 title white
-    '<font><sz val="10"/><color rgb="FFDBEAFE"/><name val="Calibri"/></font>',                       // 2 subtitle light
-    '<font><b/><sz val="10"/><color rgb="FF334155"/><name val="Calibri"/></font>',                   // 3 bold slate
-    '<font><b/><sz val="10"/><color rgb="FF1D4ED8"/><name val="Calibri"/></font>',                   // 4 bold blue
-    '<font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>',                   // 5 bold white
-    '<font><b/><sz val="10"/><color rgb="FF1E40AF"/><name val="Calibri"/></font>',                   // 6 bold dark blue
-    '<font><b/><sz val="10"/><color rgb="FF0369A1"/><name val="Calibri"/></font>',                   // 7 bold sky
-    '<font><b/><sz val="10"/><color rgb="FF3730A3"/><name val="Calibri"/></font>',                   // 8 bold indigo
-    '<font><b/><sz val="10"/><color rgb="FF065F46"/><name val="Calibri"/></font>',                   // 9 bold emerald
-    '<font><b/><sz val="10"/><color rgb="FF475569"/><name val="Calibri"/></font>',                   // 10 bold muted
-    '<font><b/><sz val="10"/><color rgb="FF92400E"/><name val="Calibri"/></font>',                   // 11 bold amber
-    '<font><sz val="10"/><color rgb="FF475569"/><name val="Calibri"/></font>',                       // 12 muted
-    '<font><b/><sz val="10"/><color rgb="FF0F172A"/><name val="Calibri"/></font>',                   // 13 bold dark
-    '<font><b/><sz val="10"/><color rgb="FF15803D"/><name val="Calibri"/></font>',                   // 14 bold green
-    '<font><b/><sz val="10"/><color rgb="FFDC2626"/><name val="Calibri"/></font>',                   // 15 bold red
-    '<font><sz val="10"/><color rgb="FF047857"/><name val="Calibri"/></font>',                       // 16 emerald
-    '<font><b/><u/><sz val="10"/><color rgb="FF0F172A"/><name val="Calibri"/></font>'                // 17 bold underline
-  ];
-  const fillsXml = [
-    '<fill><patternFill patternType="none"/></fill>',                                                 // 0 none
-    '<fill><patternFill patternType="gray125"/></fill>',                                              // 1 gray125
-    '<fill><patternFill patternType="solid"><fgColor rgb="FF1E3A8A"/></patternFill></fill>',          // 2 deep navy
-    '<fill><patternFill patternType="solid"><fgColor rgb="FF1E40AF"/></patternFill></fill>',          // 3 navy 2
-    '<fill><patternFill patternType="solid"><fgColor rgb="FFF1F5F9"/></patternFill></fill>',          // 4 slate light
-    '<fill><patternFill patternType="solid"><fgColor rgb="FFEFF6FF"/></patternFill></fill>',          // 5 blue tint
-    '<fill><patternFill patternType="solid"><fgColor rgb="FFDBEAFE"/></patternFill></fill>',          // 6 blue soft
-    '<fill><patternFill patternType="solid"><fgColor rgb="FFE0F2FE"/></patternFill></fill>',          // 7 sky soft
-    '<fill><patternFill patternType="solid"><fgColor rgb="FFE0E7FF"/></patternFill></fill>',          // 8 indigo soft
-    '<fill><patternFill patternType="solid"><fgColor rgb="FFD1FAE5"/></patternFill></fill>',          // 9 emerald soft
-    '<fill><patternFill patternType="solid"><fgColor rgb="FF1D4ED8"/></patternFill></fill>',          // 10 primary blue
-    '<fill><patternFill patternType="solid"><fgColor rgb="FFFEF3C7"/></patternFill></fill>',          // 11 amber soft
-    '<fill><patternFill patternType="solid"><fgColor rgb="FFFFFFFF"/></patternFill></fill>',          // 12 white
-    '<fill><patternFill patternType="solid"><fgColor rgb="FFF0F9FF"/></patternFill></fill>',          // 13 sky tint
-    '<fill><patternFill patternType="solid"><fgColor rgb="FFECFDF5"/></patternFill></fill>',          // 14 emerald tint
-    '<fill><patternFill patternType="solid"><fgColor rgb="FFF8FAFC"/></patternFill></fill>',          // 15 gray tint
-    '<fill><patternFill patternType="solid"><fgColor rgb="FFDCFCE7"/></patternFill></fill>',          // 16 green soft
-    '<fill><patternFill patternType="solid"><fgColor rgb="FFFEE2E2"/></patternFill></fill>',          // 17 red soft
-    '<fill><patternFill patternType="solid"><fgColor rgb="FFE2E8F0"/></patternFill></fill>'           // 18 footer slate
-  ];
-  const bordersXml = [
-    '<border><left/><right/><top/><bottom/><diagonal/></border>', // 0 none
-    '<border><left style="thin"><color rgb="FFCBD5E1"/></left><right style="thin"><color rgb="FFCBD5E1"/></right><top style="thin"><color rgb="FFCBD5E1"/></top><bottom style="thin"><color rgb="FFCBD5E1"/></bottom><diagonal/></border>', // 1 thin gray
-    '<border><left style="thin"><color rgb="FF94A3B8"/></left><right style="thin"><color rgb="FF94A3B8"/></right><top style="medium"><color rgb="FF1E3A8A"/></top><bottom style="medium"><color rgb="FF1E3A8A"/></bottom><diagonal/></border>' // 2 footer border
-  ];
-  // numFmtId: 0=General, 1=0, 2=0.00, 164=0.0
-  const xf = (fontId, fillId, borderId, numFmtId, h, wrap = false) =>
-    `<xf numFmtId="${numFmtId}" fontId="${fontId}" fillId="${fillId}" borderId="${borderId}" applyFont="1" applyFill="1" applyBorder="1" applyNumberFormat="${numFmtId ? 1 : 0}" applyAlignment="1"><alignment horizontal="${h}" vertical="center"${wrap ? ' wrapText="1"' : ''}/></xf>`;
-
-  const xfsXml = [
-    xf(0, 0, 0, 0, 'left', false),    // 0 default
-    xf(1, 2, 0, 0, 'center', false),  // 1 title navy
-    xf(2, 3, 0, 0, 'center', false),  // 2 subtitle navy
-    xf(3, 4, 1, 0, 'right', false),   // 3 settings label
-    xf(4, 5, 1, 1, 'center', false),  // 4 settings editable value (int)
-    xf(5, 2, 1, 0, 'center', true),   // 5 header base navy
-    xf(6, 6, 1, 0, 'center', true),   // 6 header SLM blue
-    xf(7, 7, 1, 0, 'center', true),   // 7 header Rata2 sky
-    xf(8, 8, 1, 0, 'center', true),   // 8 header SAS indigo
-    xf(9, 9, 1, 0, 'center', true),   // 9 header Persentase emerald
-    xf(10, 4, 1, 0, 'center', true),  // 10 header Murni slate
-    xf(5, 10, 1, 0, 'center', true),  // 11 header Final primary blue
-    xf(11, 11, 1, 0, 'center', true), // 12 header Peringkat amber
-    xf(12, 12, 1, 1, 'center', false),// 13 data No
-    xf(13, 12, 1, 0, 'left', false),  // 14 data Nama
-    xf(0, 12, 1, 0, 'center', false), // 15 data Raw score (SLM/SAS)
-    xf(7, 13, 1, 164, 'center', false),// 16 data Rata2 SLM (0.0)
-    xf(16, 14, 1, 164, 'center', false),// 17 data Persentase (0.0)
-    xf(10, 15, 1, 164, 'center', false),// 18 data Murni (0.0)
-    xf(14, 16, 1, 164, 'center', false),// 19 data Final High >=85 (0.0)
-    xf(4, 6, 1, 164, 'center', false),  // 20 data Final Pass (0.0)
-    xf(15, 17, 1, 164, 'center', false),// 21 data Final Low <KKTP (0.0)
-    xf(12, 15, 1, 164, 'center', false),// 22 data Final Empty (0.0)
-    xf(13, 12, 1, 0, 'center', false),  // 23 data Text center bold (Predikat/Rank)
-    xf(14, 16, 1, 0, 'center', false),  // 24 data Status Tercapai
-    xf(15, 17, 1, 0, 'center', false),  // 25 data Status Bimbingan
-    xf(12, 4, 1, 0, 'center', false),   // 26 data Status Kosong
-    xf(13, 18, 2, 0, 'right', false),   // 27 footer label
-    xf(13, 4, 2, 164, 'center', false), // 28 footer numeric (0.0)
-    xf(4, 6, 2, 164, 'center', false),  // 29 footer final highlight (0.0)
-    xf(14, 4, 2, 0, 'center', false),   // 30 footer text center
-    xf(0, 0, 0, 0, 'center', false),    // 31 signature normal center
-    xf(17, 0, 0, 0, 'center', false)    // 32 signature bold underline
-  ];
-
-  const stylesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-  <numFmts count="1"><numFmt numFmtId="164" formatCode="0.0"/></numFmts>
-  <fonts count="${fontsXml.length}">${fontsXml.join('')}</fonts>
-  <fills count="${fillsXml.length}">${fillsXml.join('')}</fills>
-  <borders count="${bordersXml.length}">${bordersXml.join('')}</borders>
-  <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-  <cellXfs count="${xfsXml.length}">${xfsXml.join('')}</cellXfs>
-</styleSheet>`;
-
+function xlsxMakeSheetXml({ colWidths, rows, merges, freezeRow = 0, landscape = true }) {
   const colsXml = colWidths && colWidths.length
     ? '<cols>' + colWidths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('') + '</cols>'
     : '';
@@ -4648,7 +4553,7 @@ function buildStyledXlsx({ sheetName, colWidths, rows, merges, freezeRow = 0, la
     ? `<sheetViews><sheetView workbookViewId="0"><pane ySplit="${freezeRow}" topLeftCell="A${freezeRow + 1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>`
     : '<sheetViews><sheetView workbookViewId="0"/></sheetViews>';
 
-  const sheetXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
   <sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>
   ${viewsXml}
@@ -4659,17 +4564,129 @@ function buildStyledXlsx({ sheetName, colWidths, rows, merges, freezeRow = 0, la
   <pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.2" footer="0.2"/>
   <pageSetup paperSize="9" orientation="${landscape ? 'landscape' : 'portrait'}" fitToWidth="1" fitToHeight="0"/>
 </worksheet>`;
+}
+
+function buildMultiSheetXlsx(sheets) {
+  const fontsXml = [
+    '<font><sz val="10"/><color rgb="FF0F172A"/><name val="Calibri"/></font>',
+    '<font><b/><sz val="13"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>',
+    '<font><sz val="10"/><color rgb="FFDBEAFE"/><name val="Calibri"/></font>',
+    '<font><b/><sz val="10"/><color rgb="FF334155"/><name val="Calibri"/></font>',
+    '<font><b/><sz val="10"/><color rgb="FF1D4ED8"/><name val="Calibri"/></font>',
+    '<font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>',
+    '<font><b/><sz val="10"/><color rgb="FF1E40AF"/><name val="Calibri"/></font>',
+    '<font><b/><sz val="10"/><color rgb="FF0369A1"/><name val="Calibri"/></font>',
+    '<font><b/><sz val="10"/><color rgb="FF3730A3"/><name val="Calibri"/></font>',
+    '<font><b/><sz val="10"/><color rgb="FF065F46"/><name val="Calibri"/></font>',
+    '<font><b/><sz val="10"/><color rgb="FF475569"/><name val="Calibri"/></font>',
+    '<font><b/><sz val="10"/><color rgb="FF92400E"/><name val="Calibri"/></font>',
+    '<font><sz val="10"/><color rgb="FF475569"/><name val="Calibri"/></font>',
+    '<font><b/><sz val="10"/><color rgb="FF0F172A"/><name val="Calibri"/></font>',
+    '<font><b/><sz val="10"/><color rgb="FF15803D"/><name val="Calibri"/></font>',
+    '<font><b/><sz val="10"/><color rgb="FFDC2626"/><name val="Calibri"/></font>',
+    '<font><sz val="10"/><color rgb="FF047857"/><name val="Calibri"/></font>',
+    '<font><b/><u/><sz val="10"/><color rgb="FF0F172A"/><name val="Calibri"/></font>'
+  ];
+  const fillsXml = [
+    '<fill><patternFill patternType="none"/></fill>',
+    '<fill><patternFill patternType="gray125"/></fill>',
+    '<fill><patternFill patternType="solid"><fgColor rgb="FF1E3A8A"/></patternFill></fill>',
+    '<fill><patternFill patternType="solid"><fgColor rgb="FF1E40AF"/></patternFill></fill>',
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFF1F5F9"/></patternFill></fill>',
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFEFF6FF"/></patternFill></fill>',
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFDBEAFE"/></patternFill></fill>',
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFE0F2FE"/></patternFill></fill>',
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFE0E7FF"/></patternFill></fill>',
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFD1FAE5"/></patternFill></fill>',
+    '<fill><patternFill patternType="solid"><fgColor rgb="FF1D4ED8"/></patternFill></fill>',
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFFEF3C7"/></patternFill></fill>',
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFFFFFFF"/></patternFill></fill>',
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFF0F9FF"/></patternFill></fill>',
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFECFDF5"/></patternFill></fill>',
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFF8FAFC"/></patternFill></fill>',
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFDCFCE7"/></patternFill></fill>',
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFFEE2E2"/></patternFill></fill>',
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFE2E8F0"/></patternFill></fill>'
+  ];
+  const bordersXml = [
+    '<border><left/><right/><top/><bottom/><diagonal/></border>',
+    '<border><left style="thin"><color rgb="FFCBD5E1"/></left><right style="thin"><color rgb="FFCBD5E1"/></right><top style="thin"><color rgb="FFCBD5E1"/></top><bottom style="thin"><color rgb="FFCBD5E1"/></bottom><diagonal/></border>',
+    '<border><left style="thin"><color rgb="FF94A3B8"/></left><right style="thin"><color rgb="FF94A3B8"/></right><top style="medium"><color rgb="FF1E3A8A"/></top><bottom style="medium"><color rgb="FF1E3A8A"/></bottom><diagonal/></border>'
+  ];
+  const xf = (fontId, fillId, borderId, numFmtId, h, wrap = false) =>
+    `<xf numFmtId="${numFmtId}" fontId="${fontId}" fillId="${fillId}" borderId="${borderId}" applyFont="1" applyFill="1" applyBorder="1" applyNumberFormat="${numFmtId ? 1 : 0}" applyAlignment="1"><alignment horizontal="${h}" vertical="center"${wrap ? ' wrapText="1"' : ''}/></xf>`;
+
+  const xfsXml = [
+    xf(0, 0, 0, 0, 'left', false),
+    xf(1, 2, 0, 0, 'center', false),
+    xf(2, 3, 0, 0, 'center', false),
+    xf(3, 4, 1, 0, 'right', false),
+    xf(4, 5, 1, 1, 'center', false),
+    xf(5, 2, 1, 0, 'center', true),
+    xf(6, 6, 1, 0, 'center', true),
+    xf(7, 7, 1, 0, 'center', true),
+    xf(8, 8, 1, 0, 'center', true),
+    xf(9, 9, 1, 0, 'center', true),
+    xf(10, 4, 1, 0, 'center', true),
+    xf(5, 10, 1, 0, 'center', true),
+    xf(11, 11, 1, 0, 'center', true),
+    xf(12, 12, 1, 1, 'center', false),
+    xf(13, 12, 1, 0, 'left', false),
+    xf(0, 12, 1, 0, 'center', false),
+    xf(7, 13, 1, 164, 'center', false),
+    xf(16, 14, 1, 164, 'center', false),
+    xf(10, 15, 1, 164, 'center', false),
+    xf(14, 16, 1, 164, 'center', false),
+    xf(4, 6, 1, 164, 'center', false),
+    xf(15, 17, 1, 164, 'center', false),
+    xf(12, 15, 1, 164, 'center', false),
+    xf(13, 12, 1, 0, 'center', false),
+    xf(14, 16, 1, 0, 'center', false),
+    xf(15, 17, 1, 0, 'center', false),
+    xf(12, 4, 1, 0, 'center', false),
+    xf(13, 18, 2, 0, 'right', false),
+    xf(13, 4, 2, 164, 'center', false),
+    xf(4, 6, 2, 164, 'center', false),
+    xf(14, 4, 2, 0, 'center', false),
+    xf(0, 0, 0, 0, 'center', false),
+    xf(17, 0, 0, 0, 'center', false)
+  ];
+
+  const stylesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <numFmts count="1"><numFmt numFmtId="164" formatCode="0.0"/></numFmts>
+  <fonts count="${fontsXml.length}">${fontsXml.join('')}</fonts>
+  <fills count="${fillsXml.length}">${fillsXml.join('')}</fills>
+  <borders count="${bordersXml.length}">${bordersXml.join('')}</borders>
+  <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+  <cellXfs count="${xfsXml.length}">${xfsXml.join('')}</cellXfs>
+</styleSheet>`;
+
+  // Ensure unique valid Excel sheet names (<=31 chars)
+  const usedNames = new Set();
+  const normSheets = sheets.map((sh, i) => {
+    let base = String(sh.sheetName || ('Sheet' + (i + 1))).replace(/[\\/?*\[\]:']/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 31) || ('Sheet' + (i + 1));
+    let name = base;
+    let suffix = 2;
+    while (usedNames.has(name.toLowerCase())) {
+      name = base.slice(0, 28) + ' ' + suffix;
+      suffix++;
+    }
+    usedNames.add(name.toLowerCase());
+    return { ...sh, cleanName: name, sheetNum: i + 1 };
+  });
 
   const workbookXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
-  <sheets><sheet name="${xlsxXmlEsc(safeName)}" sheetId="1" r:id="rId1"/></sheets>
+  <sheets>${normSheets.map(s => `<sheet name="${xlsxXmlEsc(s.cleanName)}" sheetId="${s.sheetNum}" r:id="rId${s.sheetNum}"/>`).join('')}</sheets>
   <calcPr calcId="191029" fullCalcOnLoad="1"/>
 </workbook>`;
 
+  const stylesRId = normSheets.length + 1;
   const wbRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
-  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+  ${normSheets.map(s => `<Relationship Id="rId${s.sheetNum}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${s.sheetNum}.xml"/>`).join('')}
+  <Relationship Id="rId${stylesRId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
 </Relationships>`;
 
   const rootRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -4682,34 +4699,36 @@ function buildStyledXlsx({ sheetName, colWidths, rows, merges, freezeRow = 0, la
   <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
   <Default Extension="xml" ContentType="application/xml"/>
   <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
-  <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+  ${normSheets.map(s => `<Override PartName="/xl/worksheets/sheet${s.sheetNum}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}
   <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
 </Types>`;
 
-  return xlsxBuildZip([
+  const zipEntries = [
     { name: '[Content_Types].xml', data: contentTypesXml },
     { name: '_rels/.rels', data: rootRelsXml },
     { name: 'xl/workbook.xml', data: workbookXml },
     { name: 'xl/_rels/workbook.xml.rels', data: wbRelsXml },
     { name: 'xl/styles.xml', data: stylesXml },
-    { name: 'xl/worksheets/sheet1.xml', data: sheetXml }
-  ]);
+    ...normSheets.map(s => ({ name: `xl/worksheets/sheet${s.sheetNum}.xml`, data: xlsxMakeSheetXml(s) }))
+  ];
+  return xlsxBuildZip(zipEntries);
 }
 
-function exportSubjectGradesCSV() {
-  const cls = curClass();
-  const subj = state.subjects.find(s => s.id === ui.gradeSubject) || { id: ui.gradeSubject, name: ui.gradeSubject, kktp: 70 };
-  const subGrades = cls.grades[ui.gradeSubject] || {};
-  const cfg = getGradeCfg(cls, ui.gradeSubject);
+function buildStyledXlsx(sheetSpec) {
+  return buildMultiSheetXlsx([sheetSpec]);
+}
+
+function buildSubjectGradeSheetSpec(cls, subj, sheetTabName) {
+  const subGrades = (cls.grades && cls.grades[subj.id]) || {};
+  const cfg = getGradeCfg(cls, subj.id);
   const slmFields = getSlmFields(cfg.slmCount);
   const kktp = Number(subj.kktp) || 70;
   const katOn = !!(cfg.katrol && cfg.katrol.active);
   const katMin = katOn ? (Number(cfg.katrol.minTarget) || 70) : 70;
   const katMax = katOn ? (Number(cfg.katrol.maxTarget) || 98) : 98;
   const katNoDrop = katOn ? (cfg.katrol.noDrop !== false) : true;
-  const bounds = katOn ? computeKatrolBounds(cls, ui.gradeSubject) : null;
+  const bounds = katOn ? computeKatrolBounds(cls, subj.id) : null;
 
-  // Column map (1-based) — tanpa kolom Persentase Nilai
   const nSlm = slmFields.length;
   const cNo = 1;
   const cNama = 2;
@@ -4753,21 +4772,17 @@ function exportSubjectGradesCSV() {
   const makeBlankRow = (n) => Array.from({ length: n }, () => null);
   const rows = [];
 
-  // Row 1: Title Banner
   const r1 = makeBlankRow(totalCols);
   r1[0] = { v: `BUKU NILAI — ${String(subj.name || '').toUpperCase()} (${cls.name})`, s: 1 };
   rows.push({ ht: 28, cells: r1 });
 
-  // Row 2: School & Semester Subtitle
   const p = state.profile || {};
   const r2 = makeBlankRow(totalCols);
   r2[0] = { v: `${p.school || 'SDN LUBANG BUAYA 01'} • ${p.semester || 'Semester Ganjil'} Tahun Pelajaran ${p.year || '2026/2027'} • Wali Kelas: ${p.teacher || 'Muhammad Razfy'}`, s: 2 };
   rows.push({ ht: 20, cells: r2 });
 
-  // Row 3: Spacer
   rows.push({ ht: 8, cells: [] });
 
-  // Row 4: Editable Formula Parameters (KKTP = D4, Katrol Min = F4, Katrol Maks = H4)
   const r4 = makeBlankRow(totalCols);
   r4[0] = { v: 'Pengaturan Rumus (Bisa Diedit):', s: 3 };
   r4[1] = { v: '', s: 3 };
@@ -4781,10 +4796,8 @@ function exportSubjectGradesCSV() {
   }
   rows.push({ ht: 22, cells: r4 });
 
-  // Row 5: Spacer
   rows.push({ ht: 8, cells: [] });
 
-  // Row 6: Group Header Row 1
   const r6 = makeBlankRow(totalCols);
   r6[cNo - 1] = { v: 'No', s: 5 };
   r6[cNama - 1] = { v: 'Nama Peserta Didik', s: 5 };
@@ -4796,7 +4809,6 @@ function exportSubjectGradesCSV() {
   r6[cStatus - 1] = { v: `Status KKTP (${kktp})`, s: 5 };
   rows.push({ ht: 23, cells: r6 });
 
-  // Row 7: Group Header Row 2
   const r7 = makeBlankRow(totalCols);
   r7[cNo - 1] = { v: '', s: 5 };
   r7[cNama - 1] = { v: '', s: 5 };
@@ -4809,7 +4821,6 @@ function exportSubjectGradesCSV() {
   r7[cStatus - 1] = { v: '', s: 5 };
   rows.push({ ht: 22, cells: r7 });
 
-  // Student Data Rows (Row 8 .. 7+S)
   const slmStartL = L(cSlmStart);
   const slmEndL = L(cSlmEnd);
   const slmAvgL = L(cSlmAvg);
@@ -4842,18 +4853,15 @@ function exportSubjectGradesCSV() {
       row[cSlmStart - 1 + i] = { v: numV, s: 15 };
     });
 
-    // Rata² SLM formula
     row[cSlmAvg - 1] = {
       f: `IF(COUNT(${slmStartL}${rNum}:${slmEndL}${rNum})=0,"",ROUND(AVERAGE(${slmStartL}${rNum}:${slmEndL}${rNum}),1))`,
       v: det.slmAvg !== null ? det.slmAvg : '',
       s: 16
     };
 
-    // SAS raw input
     const sasNum = (g.sas !== '' && g.sas !== undefined && g.sas !== null && !isNaN(Number(g.sas))) ? Number(g.sas) : '';
     row[cSas - 1] = { v: sasNum, s: 15 };
 
-    // Raw Final = Rata-rata dari Rata² SLM & SAS (tanpa persentase)
     const rawFormula = `IF(COUNT(${slmAvgL}${rNum},${sasL}${rNum})=0,"",ROUND(AVERAGE(${slmAvgL}${rNum},${sasL}${rNum}),1))`;
     const finStyle = fin === null ? 22 : (fin >= 85 ? 19 : (fin >= kktp ? 20 : 21));
 
@@ -4869,7 +4877,6 @@ function exportSubjectGradesCSV() {
       row[cFinal - 1] = { f: rawFormula, v: fin !== null ? fin : '', s: finStyle };
     }
 
-    // Predikat formula
     row[cPred - 1] = {
       f: `IF(${finalL}${rNum}="","",IF(${finalL}${rNum}>=90,"A",IF(${finalL}${rNum}>=80,"B",IF(${finalL}${rNum}>=70,"C","D"))))`,
       v: fin !== null ? pred.grade : '',
@@ -4877,7 +4884,6 @@ function exportSubjectGradesCSV() {
       s: 23
     };
 
-    // Status KKTP formula referencing $D$4
     const stStyle = fin === null ? 26 : (tuntas ? 24 : 25);
     row[cStatus - 1] = {
       f: `IF(${finalL}${rNum}="","Belum diisi",IF(${finalL}${rNum}>=$D$4,"Tercapai","Perlu Bimbingan"))`,
@@ -4889,7 +4895,6 @@ function exportSubjectGradesCSV() {
     rows.push({ ht: 20, cells: row });
   });
 
-  // Footer Row 1: RATA-RATA KELAS
   const rAvgIdx = lastDataRow + 1;
   merges.push(`A${rAvgIdx}:B${rAvgIdx}`);
   const rAvg = makeBlankRow(totalCols);
@@ -4915,7 +4920,6 @@ function exportSubjectGradesCSV() {
   };
   rows.push({ ht: 23, cells: rAvg });
 
-  // Footer Row 2: NILAI TERTINGGI
   const rMaxIdx = lastDataRow + 2;
   merges.push(`A${rMaxIdx}:B${rMaxIdx}`);
   const rMax = makeBlankRow(totalCols);
@@ -4930,7 +4934,6 @@ function exportSubjectGradesCSV() {
   rMax[cStatus - 1] = { v: '', s: 30 };
   rows.push({ ht: 21, cells: rMax });
 
-  // Footer Row 3: NILAI TERENDAH
   const rMinIdx = lastDataRow + 3;
   merges.push(`A${rMinIdx}:B${rMinIdx}`);
   const rMin = makeBlankRow(totalCols);
@@ -4945,7 +4948,6 @@ function exportSubjectGradesCSV() {
   rMin[cStatus - 1] = { v: '', s: 30 };
   rows.push({ ht: 21, cells: rMin });
 
-  // Signature block (ready to print)
   rows.push({ ht: 14, cells: [] });
   const sigStartCol = Math.max(1, totalCols - 2);
   const sigRow1 = rows.length + 1;
@@ -4967,23 +4969,18 @@ function exportSubjectGradesCSV() {
     rows.push({ ht: 18, cells: mkSigRow(`NIP. ${p.nip}`, 31) });
   }
 
-  const xlsxBytes = buildStyledXlsx({
-    sheetName: `${subj.name || 'Nilai'} ${cls.name}`,
+  return {
+    sheetName: sheetTabName || `${subj.name || 'Nilai'} ${cls.name}`,
     colWidths,
     rows,
     merges,
     freezeRow: 7,
-    landscape: true
-  });
-  downloadFile(
-    xlsxBytes,
-    `Buku_Nilai_${safeFilePart(cls.name)}_${safeFilePart(subj.name)}.xlsx`,
-    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-  );
-  showToast(`✅ Excel Buku Nilai ${subj.name} (${cls.name}) beserta rumus live berhasil diunduh!`);
+    landscape: true,
+    meta: { finalColL: finalL, firstDataRow }
+  };
 }
-function exportLegerCSV() {
-  const cls = curClass();
+
+function buildLegerSheetSpec(cls, linkedTabsBySubId = null) {
   const subs = state.subjects || [];
   const boundsBySub = {};
   subs.forEach(sub => { boundsBySub[sub.id] = computeKatrolBounds(cls, sub.id); });
@@ -5017,7 +5014,6 @@ function exportLegerCSV() {
 
   rows.push({ ht: 8, cells: [] });
 
-  // Row 4: Group / Info header
   const r4 = makeBlankRow(totalCols);
   r4[0] = { v: 'No', s: 5 };
   r4[1] = { v: 'Nama Peserta Didik', s: 5 };
@@ -5028,7 +5024,6 @@ function exportLegerCSV() {
   merges.push(`A4:A5`, `B4:B5`, `${L(cSubStart)}4:${L(cSubEnd)}4`, `${L(cJml)}4:${L(cJml)}5`, `${L(cAvg)}4:${L(cAvg)}5`, `${L(cRank)}4:${L(cRank)}5`);
   rows.push({ ht: 22, cells: r4 });
 
-  // Row 5: Subject Names
   const r5 = makeBlankRow(totalCols);
   r5[0] = { v: '', s: 5 };
   r5[1] = { v: '', s: 5 };
@@ -5038,7 +5033,6 @@ function exportLegerCSV() {
   r5[cRank - 1] = { v: '', s: 12 };
   rows.push({ ht: 28, cells: r5 });
 
-  // Precompute averages for cached rank values
   const stCalcs = cls.students.map((st, idx) => {
     const perSub = subs.map(sub => calcGrade((cls.grades[sub.id] || {})[st.id], sub.id, cls, boundsBySub[sub.id]));
     const valid = perSub.filter(v => v !== null);
@@ -5063,7 +5057,17 @@ function exportLegerCSV() {
       const v = perSub[i];
       const kktp = Number(sub.kktp) || 70;
       const stIdx = v === null ? 22 : (v >= 85 ? 19 : (v >= kktp ? 20 : 21));
-      row[cSubStart - 1 + i] = { v: v !== null ? v : '', s: stIdx };
+      const linkInfo = linkedTabsBySubId && linkedTabsBySubId[sub.id];
+      if (linkInfo) {
+        const refCell = `'${linkInfo.tabName}'!${linkInfo.finalColL}${linkInfo.firstDataRow + idx}`;
+        row[cSubStart - 1 + i] = {
+          f: `IF(${refCell}="","",${refCell})`,
+          v: v !== null ? v : '',
+          s: stIdx
+        };
+      } else {
+        row[cSubStart - 1 + i] = { v: v !== null ? v : '', s: stIdx };
+      }
     });
 
     row[cJml - 1] = {
@@ -5085,7 +5089,6 @@ function exportLegerCSV() {
     rows.push({ ht: 20, cells: row });
   });
 
-  // Footer: RATA-RATA, TERTINGGI, TERENDAH
   const addStatRow = (label, fn) => {
     const rIdx = rows.length + 1;
     merges.push(`A${rIdx}:B${rIdx}`);
@@ -5105,14 +5108,33 @@ function exportLegerCSV() {
   addStatRow('NILAI TERTINGGI', 'MAX');
   addStatRow('NILAI TERENDAH', 'MIN');
 
-  const xlsxBytes = buildStyledXlsx({
-    sheetName: `Leger ${cls.name}`,
+  return {
+    sheetName: linkedTabsBySubId ? 'Leger Nilai' : `Leger ${cls.name}`,
     colWidths,
     rows,
     merges,
     freezeRow: 5,
     landscape: true
-  });
+  };
+}
+
+function exportSubjectGradesCSV() {
+  const cls = curClass();
+  const subj = state.subjects.find(s => s.id === ui.gradeSubject) || { id: ui.gradeSubject, name: ui.gradeSubject, kktp: 70 };
+  const spec = buildSubjectGradeSheetSpec(cls, subj, `${subj.name || 'Nilai'} ${cls.name}`);
+  const xlsxBytes = buildStyledXlsx(spec);
+  downloadFile(
+    xlsxBytes,
+    `Buku_Nilai_${safeFilePart(cls.name)}_${safeFilePart(subj.name)}.xlsx`,
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+  );
+  showToast(`✅ Excel Buku Nilai ${subj.name} (${cls.name}) beserta rumus live berhasil diunduh!`);
+}
+
+function exportLegerCSV() {
+  const cls = curClass();
+  const spec = buildLegerSheetSpec(cls, null);
+  const xlsxBytes = buildStyledXlsx(spec);
   downloadFile(
     xlsxBytes,
     `Leger_Nilai_${safeFilePart(cls.name)}.xlsx`,
@@ -5121,6 +5143,34 @@ function exportLegerCSV() {
   showToast(`✅ Excel Leger Nilai ${cls.name} beserta rumus live berhasil diunduh!`);
 }
 
+function exportAllSubjectsExcel() {
+  const cls = curClass();
+  const subs = state.subjects || [];
+  const used = new Set(['leger nilai']);
+  const linkedTabs = {};
+  const subSheets = subs.map((sub, i) => {
+    let base = String(sub.name || ('Mapel ' + (i + 1))).replace(/[\\/?*\[\]:']/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 31) || ('Mapel ' + (i + 1));
+    let tabName = base;
+    let n = 2;
+    while (used.has(tabName.toLowerCase())) {
+      tabName = base.slice(0, 28) + ' ' + n;
+      n++;
+    }
+    used.add(tabName.toLowerCase());
+    const spec = buildSubjectGradeSheetSpec(cls, sub, tabName);
+    linkedTabs[sub.id] = { tabName, finalColL: spec.meta.finalColL, firstDataRow: spec.meta.firstDataRow };
+    return spec;
+  });
+
+  const legerSpec = buildLegerSheetSpec(cls, linkedTabs);
+  const xlsxBytes = buildMultiSheetXlsx([legerSpec, ...subSheets]);
+  downloadFile(
+    xlsxBytes,
+    `Buku_Nilai_Semua_Mapel_${safeFilePart(cls.name)}.xlsx`,
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+  );
+  showToast(`✅ Excel Lengkap ${cls.name} (Leger + ${subs.length} Mapel, rumus otomatis terhubung antar-sheet) berhasil diunduh!`);
+}
 /* ==================== ADMINISTRASI KELAS (PROTA, PROMES, STRUKTUR, DENAH, INVENTARIS, KAS) ==================== */
 const ORG_ROLES = [
   { key: 'ketua', label: 'Ketua Kelas', top: true },
